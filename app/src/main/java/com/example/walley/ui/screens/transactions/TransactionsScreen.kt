@@ -1,0 +1,398 @@
+package com.example.walley.ui.screens.transactions
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.tooling.preview.Preview
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.lifecycle.viewmodel.compose.viewModel
+import com.example.walley.R
+import androidx.compose.ui.platform.LocalContext
+import com.example.walley.model.Transaction
+import com.example.walley.model.TransactionType
+import com.example.walley.ui.components.NotificationPermissionDialog
+import com.example.walley.ui.components.WalleyIcons
+import com.example.walley.ui.theme.*
+import com.example.walley.util.NotificationPermissionHelper
+import java.text.NumberFormat
+import java.util.Locale
+
+fun formatRupiah(amount: Double): String {
+    val formatter = NumberFormat.getCurrencyInstance(Locale("id", "ID"))
+    return formatter.format(amount).replace(",00", "").replace("Rp", "Rp ")
+}
+
+@Composable
+fun TransactionsScreen(
+    viewModel: TransactionsViewModel = viewModel(),
+    onNavigateToAddTransaction: () -> Unit,
+    onNavigateToReviewTransaction: (String) -> Unit,
+    onNavigateToAppSources: () -> Unit
+) {
+    val context = LocalContext.current
+    var showPermissionDialog by remember { mutableStateOf(false) }
+
+    LaunchedEffect(Unit) {
+        if (!NotificationPermissionHelper.isNotificationAccessGranted(context)) {
+            showPermissionDialog = true
+        }
+    }
+
+    if (showPermissionDialog) {
+        NotificationPermissionDialog(onDismiss = { showPermissionDialog = false })
+    }
+
+    val transactions by viewModel.transactionsState.collectAsState()
+
+    val needsReviewCount = transactions.count { it.needsReview }
+    val totalExpense = 1284500.0
+    val monthlyBudget = 1800000.0
+    val remainingBudget = 515500.0
+
+    val groupedTransactions = transactions.groupBy { it.dayGroup }
+
+    Scaffold(
+        floatingActionButton = {
+            FloatingActionButton(
+                onClick = onNavigateToAddTransaction,
+                containerColor = WalleyLimeYellow,
+                contentColor = Color.Black,
+                shape = CircleShape,
+                modifier = Modifier.size(56.dp)
+            ) {
+                Text("+", fontSize = 32.sp, fontWeight = FontWeight.Normal)
+            }
+        }
+    ) { paddingValues ->
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(paddingValues)
+                .background(WalleyLightBackground)
+        ) {
+            // Header Section (Dark Navy rounded card like Image 3)
+            Card(
+                colors = CardDefaults.cardColors(containerColor = WalleyDarkNavy),
+                shape = RoundedCornerShape(20.dp),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(16.dp)
+            ) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(20.dp)
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Text("<", color = Color.White, fontSize = 16.sp, modifier = Modifier.clickable { })
+                            Spacer(modifier = Modifier.width(12.dp))
+                            Text(
+                                text = "November 2026",
+                                color = Color.White,
+                                fontSize = 16.sp,
+                                fontWeight = FontWeight.Bold
+                            )
+                            Spacer(modifier = Modifier.width(12.dp))
+                            Text(">", color = Color.White, fontSize = 16.sp, modifier = Modifier.clickable { })
+                        }
+
+                        IconButton(onClick = onNavigateToAppSources) {
+                            Icon(
+                                painter = painterResource(R.drawable.ic_settings),
+                                contentDescription = "Pengaturan",
+                                tint = Color.White,
+                                modifier = Modifier.size(20.dp)
+                            )
+                        }
+                    }
+
+                    Spacer(modifier = Modifier.height(16.dp))
+
+                    Text(
+                        text = "Total pengeluaran",
+                        color = Color.White.copy(alpha = 0.7f),
+                        fontSize = 13.sp
+                    )
+
+                    Spacer(modifier = Modifier.height(2.dp))
+
+                    Text(
+                        text = formatRupiah(totalExpense),
+                        color = Color.White,
+                        fontSize = 34.sp,
+                        fontWeight = FontWeight.Bold
+                    )
+
+                    Spacer(modifier = Modifier.height(6.dp))
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Text(
+                            text = "dari anggaran ${formatRupiah(monthlyBudget)}",
+                            color = Color.White.copy(alpha = 0.7f),
+                            fontSize = 12.sp
+                        )
+                        Text(
+                            text = "Sisa ${formatRupiah(remainingBudget)}",
+                            color = Color.White.copy(alpha = 0.7f),
+                            fontSize = 12.sp
+                        )
+                    }
+
+                    Spacer(modifier = Modifier.height(12.dp))
+
+                    LinearProgressIndicator(
+                        progress = { (totalExpense / monthlyBudget).toFloat().coerceIn(0f, 1f) },
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(6.dp)
+                            .clip(RoundedCornerShape(3.dp)),
+                        color = WalleyCyan,
+                        trackColor = Color(0xFF1E2D42),
+                    )
+                }
+            }
+
+            // Banner "3 transaksi perlu ditinjau" (Image 3)
+            if (needsReviewCount > 0) {
+                Card(
+                    colors = CardDefaults.cardColors(containerColor = WalleyCardWhite),
+                    shape = RoundedCornerShape(16.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp, vertical = 4.dp)
+                        .border(1.dp, WalleyCardBorder, RoundedCornerShape(16.dp))
+                        .clickable {
+                            val reviewTx = transactions.firstOrNull { it.needsReview }
+                            reviewTx?.let { onNavigateToReviewTransaction(it.id) }
+                        }
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 16.dp, vertical = 14.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Box(
+                                modifier = Modifier
+                                    .size(10.dp)
+                                    .background(Color(0xFFD4E157), CircleShape)
+                            )
+                            Spacer(modifier = Modifier.width(10.dp))
+                            Text(
+                                text = "$needsReviewCount transaksi perlu ditinjau",
+                                color = TextDarkPrimary,
+                                fontSize = 14.sp,
+                                fontWeight = FontWeight.Bold
+                            )
+                        }
+                        Text(">", color = TextDarkSecondary, fontSize = 14.sp)
+                    }
+                }
+                Spacer(modifier = Modifier.height(12.dp))
+            }
+
+            // Grouped Transaction List (Matching Image 3)
+            LazyColumn(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(horizontal = 16.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                groupedTransactions.forEach { (dayGroup, txList) ->
+                    item {
+                        val daySubtotal = when (dayGroup) {
+                            "Hari ini" -> -39500.0
+                            "Kemarin" -> -42300.0
+                            else -> 1500000.0
+                        }
+
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(vertical = 4.dp),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                text = dayGroup,
+                                color = TextDarkSecondary,
+                                fontSize = 13.sp,
+                                fontWeight = FontWeight.SemiBold
+                            )
+                            Text(
+                                text = if (daySubtotal > 0) "+${formatRupiah(daySubtotal)}" else "-${formatRupiah(-daySubtotal)}",
+                                color = TextDarkSecondary,
+                                fontSize = 13.sp
+                            )
+                        }
+                    }
+
+                    item {
+                        Card(
+                            colors = CardDefaults.cardColors(containerColor = WalleyCardWhite),
+                            shape = RoundedCornerShape(16.dp),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .border(1.dp, WalleyCardBorder, RoundedCornerShape(16.dp))
+                        ) {
+                            Column(modifier = Modifier.fillMaxWidth()) {
+                                txList.forEachIndexed { index, tx ->
+                                    TransactionItemRow(
+                                        transaction = tx,
+                                        onClick = {
+                                            if (tx.needsReview) {
+                                                onNavigateToReviewTransaction(tx.id)
+                                            }
+                                        }
+                                    )
+                                    if (index < txList.size - 1) {
+                                        Divider(color = WalleyCardBorder, thickness = 1.dp)
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+
+                item {
+                    Spacer(modifier = Modifier.height(80.dp))
+                }
+            }
+        }
+    }
+}
+
+@Composable
+fun TransactionItemRow(
+    transaction: Transaction,
+    onClick: () -> Unit
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable(onClick = onClick)
+            .padding(14.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.SpaceBetween
+    ) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            modifier = Modifier.weight(1f)
+        ) {
+            // Icon Container
+            Surface(
+                shape = RoundedCornerShape(12.dp),
+                color = Color(0xFFE0F7FA),
+                modifier = Modifier.size(40.dp)
+            ) {
+                Box(contentAlignment = Alignment.Center) {
+                    val iconVector = when {
+                        transaction.merchant.contains("QRIS", ignoreCase = true) -> WalleyIcons.QrCode
+                        transaction.categoryName.contains("Makan", ignoreCase = true) -> WalleyIcons.Food
+                        transaction.categoryName.contains("Transport", ignoreCase = true) -> WalleyIcons.Transport
+                        else -> WalleyIcons.Shopping
+                    }
+                    Icon(iconVector, contentDescription = null, tint = WalleyCyan, modifier = Modifier.size(20.dp))
+                }
+            }
+
+            Spacer(modifier = Modifier.width(12.dp))
+
+            Column {
+                Text(
+                    text = transaction.merchant,
+                    color = TextDarkPrimary,
+                    fontSize = 15.sp,
+                    fontWeight = FontWeight.Bold
+                )
+                Spacer(modifier = Modifier.height(2.dp))
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    if (transaction.needsReview) {
+                        Box(
+                            modifier = Modifier
+                                .size(8.dp)
+                                .background(Color(0xFFD4E157), CircleShape)
+                        )
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text("Perlu ditinjau", color = TextDarkSecondary, fontSize = 12.sp)
+                    } else {
+        Text(transaction.categoryName, color = TextDarkSecondary, fontSize = 12.sp)
+        Spacer(modifier = Modifier.width(8.dp))
+                        if (transaction.isAutoParsed) {
+                            Box(
+                                modifier = Modifier
+                                    .background(BadgeAutoBg, RoundedCornerShape(6.dp))
+                                    .padding(horizontal = 6.dp, vertical = 2.dp)
+                            ) {
+                                Text("otomatis", color = BadgeAutoText, fontSize = 10.sp, fontWeight = FontWeight.Bold)
+                            }
+                        } else {
+                            Box(
+                                modifier = Modifier
+                                    .background(BadgeManualBg, RoundedCornerShape(6.dp))
+                                    .padding(horizontal = 6.dp, vertical = 2.dp)
+                            ) {
+                                Text("manual", color = BadgeManualText, fontSize = 10.sp, fontWeight = FontWeight.Medium)
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        Column(horizontalAlignment = Alignment.End) {
+            val amountColor = if (transaction.type == TransactionType.INCOME) IncomeCyan else TextDarkPrimary
+            val amountPrefix = if (transaction.type == TransactionType.INCOME) "+Rp " else "-Rp "
+            val formattedAmt = formatRupiah(transaction.amount).replace("Rp ", "")
+
+            Text(
+                text = amountPrefix + formattedAmt,
+                color = amountColor,
+                fontSize = 15.sp,
+                fontWeight = FontWeight.Bold
+            )
+            Spacer(modifier = Modifier.height(2.dp))
+            Text(
+                text = transaction.dateFormatted,
+                color = TextDarkMuted,
+                fontSize = 11.sp
+            )
+        }
+    }
+}
+
+@Preview(showBackground = true)
+@Composable
+fun TransactionsScreenPreview() {
+    WalleyTheme {
+        TransactionsScreen(
+            onNavigateToAddTransaction = {},
+            onNavigateToReviewTransaction = {},
+            onNavigateToAppSources = {}
+        )
+    }
+}
