@@ -4,27 +4,32 @@ import com.example.walley.model.TransactionType
 import java.util.regex.Pattern
 
 class GopayParser : AppNotificationParser {
+
+    private val fallback = IndonesianBankParser("GoPay")
+
     override fun parse(title: String, text: String): ParsedTransaction? {
-        val fullText = "$title $text"
+        val fullText = stripBalanceAndTrailingInfo("$title $text".trim())
+        val lower = fullText.lowercase()
 
-        if (fullText.contains("promo", ignoreCase = true) || fullText.contains("cashback", ignoreCase = true) && !fullText.contains("bayar")) {
-            return null
+        // Format khas GoPay lama: "GoPay Rp 15.000 terpakai untuk GoRide"
+        val gopayUsedPattern = Pattern.compile(
+            "(?:gopay|bayar)\\s+$AMOUNT_REGEX\\s+(?:terpakai untuk|untuk|ke)\\s+(.+)",
+            Pattern.CASE_INSENSITIVE
+        )
+        val usedMatcher = gopayUsedPattern.matcher(fullText)
+        if (usedMatcher.find() && !lower.contains("terima") && !lower.contains("masuk") && !lower.contains("bertambah")) {
+            val amount = parseIndonesianAmount(usedMatcher.group(1))
+            if (amount > 0.0) {
+                val merchant = cleanPartyName(usedMatcher.group(2), "GoPay Merchant")
+                return ParsedTransaction(
+                    merchant = merchant,
+                    amount = amount,
+                    type = TransactionType.EXPENSE,
+                    suggestedCategoryName = guessExpenseCategory(merchant, fullText)
+                )
+            }
         }
 
-        // Regex GoPay: GoPay Rp 15.000 terpakai untuk GoRide / Pembayaran Rp 20.000 berhasil
-        val gopayPattern = Pattern.compile("(?:gopay|bayar) (?:rp\\.?\\s*)?([0-9.,]+) (?:terpakai untuk|ke|berhasil) (.+)", Pattern.CASE_INSENSITIVE)
-        val matcher = gopayPattern.matcher(fullText)
-        if (matcher.find()) {
-            val amountStr = matcher.group(1)?.replace(".", "")?.replace(",", ".") ?: "0"
-            val merchant = matcher.group(2)?.trim() ?: "GoPay Merchant"
-            return ParsedTransaction(
-                merchant = merchant,
-                amount = amountStr.toDoubleOrNull() ?: 0.0,
-                type = TransactionType.EXPENSE,
-                suggestedCategoryName = if (merchant.contains("goride", ignoreCase = true) || merchant.contains("gocar", ignoreCase = true)) "Transport" else "Makan & Minum"
-            )
-        }
-
-        return null
+        return fallback.parse(title, text)
     }
 }

@@ -1,5 +1,6 @@
 package com.example.walley.ui.screens.sources
 
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.*
@@ -12,35 +13,49 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.compose.ui.res.painterResource
-import androidx.compose.foundation.Image
-import androidx.compose.ui.tooling.preview.Preview
 import com.example.walley.R
+import com.example.walley.data.repository.AppSourceRepository
 import com.example.walley.model.AppSource
 import com.example.walley.model.SourceCategory
 import com.example.walley.ui.components.WalleyIcons
 import com.example.walley.ui.theme.*
+import kotlinx.coroutines.launch
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun AppSourcesScreen(
     onBack: () -> Unit
 ) {
-    var sources by remember {
-        mutableStateOf(
-            listOf(
-                AppSource("com.dana", "DANA", SourceCategory.E_WALLET, isEnabled = true, "2 jam lalu"),
-                AppSource("com.gopay", "GoPay", SourceCategory.E_WALLET, isEnabled = true, "kemarin"),
-                AppSource("com.ovo", "OVO", SourceCategory.E_WALLET, isEnabled = false, null),
-                AppSource("com.shopeepay", "ShopeePay", SourceCategory.E_WALLET, isEnabled = false, null),
-                AppSource("com.bca", "BCA mobile", SourceCategory.M_BANKING, isEnabled = true, "3 hari lalu"),
-                AppSource("com.mandiri.livin", "Livin' by Mandiri", SourceCategory.M_BANKING, isEnabled = false, null),
-                AppSource("com.seabank", "SeaBank", SourceCategory.M_BANKING, isEnabled = false, null)
+    val context = LocalContext.current
+    val repository = remember(context) { AppSourceRepository(context) }
+    val scope = rememberCoroutineScope()
+
+    LaunchedEffect(repository) {
+        repository.ensureLoaded()
+    }
+
+    val entities by repository.allAppSources.collectAsState()
+    val sources = remember(entities) {
+        entities.map { entity ->
+            AppSource(
+                packageName = entity.packageName,
+                appName = entity.appName,
+                category = if (entity.category == "E_WALLET") SourceCategory.E_WALLET else SourceCategory.M_BANKING,
+                isEnabled = entity.isEnabled,
+                lastReadNotificationTime = entity.lastReadNotificationTime?.let { ts ->
+                    SimpleDateFormat("dd MMM, HH.mm", Locale("id", "ID")).format(Date(ts))
+                }
             )
-        )
+        }
     }
 
     val eWallets = sources.filter { it.category == SourceCategory.E_WALLET }
@@ -51,20 +66,7 @@ fun AppSourcesScreen(
         topBar = {
             TopAppBar(
                 title = {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Text("Sumber transaksi", color = TextDarkPrimary, fontSize = 20.sp, fontWeight = FontWeight.Bold)
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Box(modifier = Modifier.width(24.dp).height(4.dp).clip(RoundedCornerShape(2.dp)).background(WalleyDarkNavy))
-                            Spacer(modifier = Modifier.width(4.dp))
-                            Box(modifier = Modifier.width(24.dp).height(4.dp).clip(RoundedCornerShape(2.dp)).background(WalleyDarkNavy))
-                            Spacer(modifier = Modifier.width(8.dp))
-                            Text("2 dari 2", color = TextDarkMuted, fontSize = 12.sp)
-                        }
-                    }
+                    Text("Sumber transaksi", color = TextDarkPrimary, fontSize = 20.sp, fontWeight = FontWeight.Bold)
                 },
                 navigationIcon = {
                     IconButton(onClick = onBack) {
@@ -85,7 +87,7 @@ fun AppSourcesScreen(
                     shape = RoundedCornerShape(12.dp),
                     modifier = Modifier.fillMaxWidth().height(52.dp)
                 ) {
-                    Text("Simpan", fontSize = 16.sp, fontWeight = FontWeight.Bold)
+                    Text("Selesai", fontSize = 16.sp, fontWeight = FontWeight.Bold)
                 }
             }
         }
@@ -100,13 +102,13 @@ fun AppSourcesScreen(
         ) {
             item {
                 Text(
-                    text = "Pilih aplikasi yang notifikasinya boleh dibaca Walley.",
+                    text = "Pilih e-wallet dan mobile banking yang notifikasinya boleh dicatat otomatis oleh Walley.",
                     color = TextDarkSecondary,
                     fontSize = 14.sp
                 )
             }
 
-            // E-Wallet Section (Matching Image 2)
+            // E-Wallet Section
             item {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
@@ -114,7 +116,7 @@ fun AppSourcesScreen(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Text("E-wallet", color = TextDarkSecondary, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
-                    Text("$selectedCount aplikasi dipilih", color = TextDarkMuted, fontSize = 12.sp)
+                    Text("$selectedCount aplikasi aktif", color = TextDarkMuted, fontSize = 12.sp)
                 }
             }
 
@@ -129,13 +131,13 @@ fun AppSourcesScreen(
                             AppSourceItemRow(
                                 appSource = app,
                                 onToggle = { isEnabled ->
-                                    sources = sources.map {
-                                        if (it.packageName == app.packageName) it.copy(isEnabled = isEnabled) else it
+                                    scope.launch {
+                                        repository.updateSourceStatus(app.packageName, isEnabled)
                                     }
                                 }
                             )
                             if (index < eWallets.size - 1) {
-                                Divider(color = WalleyCardBorder, thickness = 1.dp)
+                                HorizontalDivider(color = WalleyCardBorder, thickness = 1.dp)
                             }
                         }
                     }
@@ -144,7 +146,7 @@ fun AppSourcesScreen(
 
             // Mobile Banking Section
             item {
-                Text("Mobile banking", color = TextDarkSecondary, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                Text("Mobile banking & bank digital", color = TextDarkSecondary, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
             }
 
             item {
@@ -158,23 +160,23 @@ fun AppSourcesScreen(
                             AppSourceItemRow(
                                 appSource = app,
                                 onToggle = { isEnabled ->
-                                    sources = sources.map {
-                                        if (it.packageName == app.packageName) it.copy(isEnabled = isEnabled) else it
+                                    scope.launch {
+                                        repository.updateSourceStatus(app.packageName, isEnabled)
                                     }
                                 }
                             )
                             if (index < mBankings.size - 1) {
-                                Divider(color = WalleyCardBorder, thickness = 1.dp)
+                                HorizontalDivider(color = WalleyCardBorder, thickness = 1.dp)
                             }
                         }
                     }
                 }
             }
 
-            // Footer Note (Matching Image 2)
             item {
                 Row(verticalAlignment = Alignment.Top, modifier = Modifier.padding(vertical = 8.dp)) {
-                    Text("Notifikasi dari aplikasi lain, seperti chat dan OTP, tidak pernah dibaca.",
+                    Text(
+                        "Notifikasi dari aplikasi lain (seperti chat, promo murni, dan kode OTP) tidak pernah dicatat.",
                         color = TextDarkMuted,
                         fontSize = 12.sp,
                         lineHeight = 18.sp
@@ -202,14 +204,13 @@ fun AppSourceItemRow(
         horizontalArrangement = Arrangement.SpaceBetween
     ) {
         Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.weight(1f)) {
-            // App Logo
             val iconResId = when (appSource.appName) {
                 "DANA" -> R.drawable.ic_dana
                 "GoPay" -> R.drawable.ic_gopay
                 "OVO" -> R.drawable.ic_ovo
                 else -> null
             }
-            
+
             if (iconResId != null) {
                 Image(
                     painter = painterResource(id = iconResId),
@@ -225,13 +226,11 @@ fun AppSourceItemRow(
                     modifier = Modifier.size(40.dp)
                 ) {
                     Box(contentAlignment = Alignment.Center) {
-                        val initial = when (appSource.appName) {
-                            "ShopeePay" -> "SP"
-                            "BCA mobile" -> "BC"
-                            "Livin' by Mandiri" -> "LM"
-                            "SeaBank" -> "SB"
-                            else -> "AP"
-                        }
+                        val initial = appSource.appName
+                            .split(" ")
+                            .take(2)
+                            .joinToString("") { it.take(1) }
+                            .uppercase()
                         Text(initial, color = TextDarkPrimary, fontSize = 13.sp, fontWeight = FontWeight.Bold)
                     }
                 }
@@ -247,7 +246,7 @@ fun AppSourceItemRow(
                         if (appSource.lastReadNotificationTime != null) {
                             "Terakhir terbaca ${appSource.lastReadNotificationTime}"
                         } else {
-                            "Terbaca baru saja"
+                            "Aktif • menunggu notifikasi"
                         }
                     } else {
                         "Tidak dibaca"

@@ -15,6 +15,9 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.lifecycle.viewmodel.compose.viewModel
+import com.example.walley.model.TransactionType
+import com.example.walley.ui.screens.transactions.TransactionsViewModel
 import com.example.walley.ui.screens.transactions.formatRupiah
 import com.example.walley.ui.theme.*
 
@@ -26,17 +29,30 @@ data class CategoryBudget(
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun BudgetScreen() {
-    val totalLimit = 3000000.0
-    val totalSpent = 2480000.0
-    val totalPct = (totalSpent / totalLimit).toFloat()
+fun BudgetScreen(
+    viewModel: TransactionsViewModel = viewModel()
+) {
+    val transactions by viewModel.transactionsState.collectAsState()
 
-    val categoryBudgets = listOf(
-        CategoryBudget("Makan & Minum", 1250000.0, 1400000.0), // ~89% -> Hampir habis!
-        CategoryBudget("Belanja", 650000.0, 800000.0),        // ~81% -> Hampir habis!
-        CategoryBudget("Transport", 380000.0, 500000.0),      // ~76%
-        CategoryBudget("Hiburan", 200000.0, 300000.0)         // ~66%
-    )
+    val expenseByCategory = remember(transactions) {
+        transactions
+            .filter { it.type == TransactionType.EXPENSE }
+            .groupBy { it.categoryName }
+            .mapValues { (_, list) -> list.sumOf { it.amount } }
+    }
+
+    val totalLimit = 3000000.0
+    val totalSpent = remember(expenseByCategory) { expenseByCategory.values.sum() }
+    val totalPct = if (totalLimit > 0) (totalSpent / totalLimit).toFloat() else 0f
+
+    val categoryBudgets = remember(expenseByCategory) {
+        listOf(
+            CategoryBudget("Makan & Minum", expenseByCategory["Makan & Minum"] ?: 0.0, 1400000.0),
+            CategoryBudget("Belanja", expenseByCategory["Belanja"] ?: 0.0, 800000.0),
+            CategoryBudget("Transport", expenseByCategory["Transport"] ?: 0.0, 500000.0),
+            CategoryBudget("Hiburan", expenseByCategory["Hiburan"] ?: 0.0, 300000.0)
+        )
+    }
 
     Scaffold(
         topBar = {

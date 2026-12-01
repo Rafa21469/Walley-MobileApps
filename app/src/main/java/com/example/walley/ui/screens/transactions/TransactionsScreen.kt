@@ -29,6 +29,8 @@ import com.example.walley.ui.components.WalleyIcons
 import com.example.walley.ui.theme.*
 import com.example.walley.util.NotificationPermissionHelper
 import java.text.NumberFormat
+import java.text.SimpleDateFormat
+import java.util.Calendar
 import java.util.Locale
 
 fun formatRupiah(amount: Double): String {
@@ -58,12 +60,39 @@ fun TransactionsScreen(
 
     val transactions by viewModel.transactionsState.collectAsState()
 
-    val needsReviewCount = transactions.count { it.needsReview }
-    val totalExpense = 1284500.0
-    val monthlyBudget = 1800000.0
-    val remainingBudget = 515500.0
+    var monthOffset by remember { mutableIntStateOf(0) }
+    val selectedMonthCal = remember(monthOffset) {
+        Calendar.getInstance().apply { add(Calendar.MONTH, monthOffset) }
+    }
+    val selectedMonthLabel = remember(monthOffset) {
+        SimpleDateFormat("MMMM yyyy", Locale("id", "ID")).format(selectedMonthCal.time)
+            .replaceFirstChar { it.uppercase() }
+    }
 
-    val groupedTransactions = transactions.groupBy { it.dayGroup }
+    val filteredTransactions = remember(transactions, monthOffset) {
+        val targetYear = selectedMonthCal.get(Calendar.YEAR)
+        val targetMonth = selectedMonthCal.get(Calendar.MONTH)
+        transactions.filter { tx ->
+            if (tx.timestamp <= 0L) {
+                monthOffset == 0
+            } else {
+                val cal = Calendar.getInstance().apply { timeInMillis = tx.timestamp }
+                cal.get(Calendar.YEAR) == targetYear && cal.get(Calendar.MONTH) == targetMonth
+            }
+        }
+    }
+
+    val needsReviewCount = remember(filteredTransactions) { filteredTransactions.count { it.needsReview } }
+    val totalExpense = remember(filteredTransactions) {
+        filteredTransactions.filter { it.type == TransactionType.EXPENSE }.sumOf { it.amount }
+    }
+    val totalIncome = remember(filteredTransactions) {
+        filteredTransactions.filter { it.type == TransactionType.INCOME }.sumOf { it.amount }
+    }
+    val monthlyBudget = 3000000.0
+    val remainingBudget = (monthlyBudget - totalExpense).coerceAtLeast(0.0)
+
+    val groupedTransactions = remember(filteredTransactions) { filteredTransactions.groupBy { it.dayGroup } }
 
     Scaffold(
         floatingActionButton = {
@@ -103,16 +132,30 @@ fun TransactionsScreen(
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
-                            Text("<", color = Color.White, fontSize = 16.sp, modifier = Modifier.clickable { })
-                            Spacer(modifier = Modifier.width(12.dp))
                             Text(
-                                text = "November 2026",
+                                "<",
+                                color = Color.White,
+                                fontSize = 16.sp,
+                                modifier = Modifier
+                                    .clickable { monthOffset -= 1 }
+                                    .padding(horizontal = 4.dp, vertical = 2.dp)
+                            )
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Text(
+                                text = selectedMonthLabel,
                                 color = Color.White,
                                 fontSize = 16.sp,
                                 fontWeight = FontWeight.Bold
                             )
-                            Spacer(modifier = Modifier.width(12.dp))
-                            Text(">", color = Color.White, fontSize = 16.sp, modifier = Modifier.clickable { })
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Text(
+                                ">",
+                                color = Color.White,
+                                fontSize = 16.sp,
+                                modifier = Modifier
+                                    .clickable { monthOffset += 1 }
+                                    .padding(horizontal = 4.dp, vertical = 2.dp)
+                            )
                         }
 
                         IconButton(onClick = onNavigateToAppSources) {
@@ -142,7 +185,27 @@ fun TransactionsScreen(
                         fontWeight = FontWeight.Bold
                     )
 
-                    Spacer(modifier = Modifier.height(6.dp))
+                    Spacer(modifier = Modifier.height(10.dp))
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = "Total pemasukan",
+                            color = Color.White.copy(alpha = 0.7f),
+                            fontSize = 13.sp
+                        )
+                        Text(
+                            text = "+${formatRupiah(totalIncome)}",
+                            color = IncomeCyan,
+                            fontSize = 15.sp,
+                            fontWeight = FontWeight.Bold
+                        )
+                    }
+
+                    Spacer(modifier = Modifier.height(10.dp))
 
                     Row(
                         modifier = Modifier.fillMaxWidth(),
@@ -163,7 +226,7 @@ fun TransactionsScreen(
                     Spacer(modifier = Modifier.height(12.dp))
 
                     LinearProgressIndicator(
-                        progress = { (totalExpense / monthlyBudget).toFloat().coerceIn(0f, 1f) },
+                        progress = { if (monthlyBudget > 0) (totalExpense / monthlyBudget).toFloat().coerceIn(0f, 1f) else 0f },
                         modifier = Modifier
                             .fillMaxWidth()
                             .height(6.dp)
@@ -184,7 +247,7 @@ fun TransactionsScreen(
                         .padding(horizontal = 16.dp, vertical = 4.dp)
                         .border(1.dp, WalleyCardBorder, RoundedCornerShape(16.dp))
                         .clickable {
-                            val reviewTx = transactions.firstOrNull { it.needsReview }
+                            val reviewTx = filteredTransactions.firstOrNull { it.needsReview }
                             reviewTx?.let { onNavigateToReviewTransaction(it.id) }
                         }
                 ) {
@@ -215,19 +278,54 @@ fun TransactionsScreen(
                 Spacer(modifier = Modifier.height(12.dp))
             }
 
-            // Grouped Transaction List (Matching Image 3)
+            // Grouped Transaction List
             LazyColumn(
                 modifier = Modifier
                     .fillMaxSize()
                     .padding(horizontal = 16.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
+                if (groupedTransactions.isEmpty()) {
+                    item {
+                        Card(
+                            colors = CardDefaults.cardColors(containerColor = WalleyCardWhite),
+                            shape = RoundedCornerShape(16.dp),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .border(1.dp, WalleyCardBorder, RoundedCornerShape(16.dp))
+                        ) {
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(24.dp),
+                                horizontalAlignment = Alignment.CenterHorizontally
+                            ) {
+                                Text(
+                                    text = "Belum ada transaksi",
+                                    color = TextDarkPrimary,
+                                    fontSize = 15.sp,
+                                    fontWeight = FontWeight.Bold
+                                )
+                                Spacer(modifier = Modifier.height(6.dp))
+                                Text(
+                                    text = "Catat transaksi manual dengan tombol + atau tunggu notifikasi e-wallet/m-banking masuk.",
+                                    color = TextDarkMuted,
+                                    fontSize = 13.sp
+                                )
+                            }
+                        }
+                    }
+                }
+
                 groupedTransactions.forEach { (dayGroup, txList) ->
                     item {
-                        val daySubtotal = when (dayGroup) {
-                            "Hari ini" -> -39500.0
-                            "Kemarin" -> -42300.0
-                            else -> 1500000.0
+                        val daySubtotal = txList.sumOf {
+                            if (it.type == TransactionType.INCOME) it.amount else -it.amount
+                        }
+                        val subtotalText = when {
+                            daySubtotal > 0 -> "+${formatRupiah(daySubtotal)}"
+                            daySubtotal < 0 -> "-${formatRupiah(-daySubtotal)}"
+                            else -> formatRupiah(0.0)
                         }
 
                         Row(
@@ -244,9 +342,10 @@ fun TransactionsScreen(
                                 fontWeight = FontWeight.SemiBold
                             )
                             Text(
-                                text = if (daySubtotal > 0) "+${formatRupiah(daySubtotal)}" else "-${formatRupiah(-daySubtotal)}",
-                                color = TextDarkSecondary,
-                                fontSize = 13.sp
+                                text = subtotalText,
+                                color = if (daySubtotal > 0) IncomeCyan else TextDarkSecondary,
+                                fontSize = 13.sp,
+                                fontWeight = if (daySubtotal > 0) FontWeight.SemiBold else FontWeight.Normal
                             )
                         }
                     }
@@ -264,13 +363,11 @@ fun TransactionsScreen(
                                     TransactionItemRow(
                                         transaction = tx,
                                         onClick = {
-                                            if (tx.needsReview) {
-                                                onNavigateToReviewTransaction(tx.id)
-                                            }
+                                            onNavigateToReviewTransaction(tx.id)
                                         }
                                     )
                                     if (index < txList.size - 1) {
-                                        Divider(color = WalleyCardBorder, thickness = 1.dp)
+                                        HorizontalDivider(color = WalleyCardBorder, thickness = 1.dp)
                                     }
                                 }
                             }

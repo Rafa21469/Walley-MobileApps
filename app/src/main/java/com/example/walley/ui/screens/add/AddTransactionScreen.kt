@@ -6,6 +6,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -14,6 +15,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -26,13 +28,14 @@ import com.example.walley.ui.theme.*
 @Composable
 fun AddTransactionScreen(
     onBack: () -> Unit,
-    onSaveTransaction: () -> Unit
+    onSaveTransaction: (merchant: String, amount: Double, type: TransactionType, categoryName: String, note: String) -> Unit
 ) {
     var merchant by remember { mutableStateOf("") }
     var amountText by remember { mutableStateOf("") }
     var selectedCategory by remember { mutableStateOf("Makan & Minum") }
     var selectedType by remember { mutableStateOf(TransactionType.EXPENSE) }
     var note by remember { mutableStateOf("") }
+    var amountError by remember { mutableStateOf<String?>(null) }
 
     Scaffold(
         topBar = {
@@ -54,7 +57,22 @@ fun AddTransactionScreen(
                     .padding(16.dp)
             ) {
                 Button(
-                    onClick = onSaveTransaction,
+                    onClick = {
+                        val cleanedAmount = amountText
+                            .replace(".", "")
+                            .replace(",", ".")
+                            .replace(" ", "")
+                            .trim()
+                        val parsedAmount = cleanedAmount.toDoubleOrNull()
+                        if (parsedAmount == null || parsedAmount <= 0.0) {
+                            amountError = "Masukkan nominal yang valid (lebih dari 0)"
+                            return@Button
+                        }
+                        val finalMerchant = merchant.trim().ifBlank {
+                            if (selectedType == TransactionType.INCOME) "Pemasukan Manual" else selectedCategory
+                        }
+                        onSaveTransaction(finalMerchant, parsedAmount, selectedType, selectedCategory, note)
+                    },
                     colors = ButtonDefaults.buttonColors(containerColor = WalleyDarkNavy, contentColor = Color.White),
                     shape = RoundedCornerShape(12.dp),
                     modifier = Modifier
@@ -92,11 +110,16 @@ fun AddTransactionScreen(
                             .height(44.dp)
                             .clip(RoundedCornerShape(8.dp))
                             .background(if (selectedType == TransactionType.EXPENSE) WalleyDarkNavy else Color.Transparent)
-                            .clickable { selectedType = TransactionType.EXPENSE },
+                            .clickable {
+                                selectedType = TransactionType.EXPENSE
+                                if (selectedCategory == "Pemasukan") {
+                                    selectedCategory = "Makan & Minum"
+                                }
+                            },
                         contentAlignment = Alignment.Center
                     ) {
                         Text(
-                            text = if (selectedType == TransactionType.EXPENSE) "✓ Pengeluaran" else "Pengeluaran",
+                            text = "Pengeluaran",
                             color = if (selectedType == TransactionType.EXPENSE) Color.White else TextDarkPrimary,
                             fontSize = 14.sp,
                             fontWeight = FontWeight.Bold
@@ -109,11 +132,14 @@ fun AddTransactionScreen(
                             .height(44.dp)
                             .clip(RoundedCornerShape(8.dp))
                             .background(if (selectedType == TransactionType.INCOME) WalleyDarkNavy else Color.Transparent)
-                            .clickable { selectedType = TransactionType.INCOME },
+                            .clickable {
+                                selectedType = TransactionType.INCOME
+                                selectedCategory = "Pemasukan"
+                            },
                         contentAlignment = Alignment.Center
                     ) {
                         Text(
-                            text = if (selectedType == TransactionType.INCOME) "✓ Pemasukan" else "Pemasukan",
+                            text = "Pemasukan",
                             color = if (selectedType == TransactionType.INCOME) Color.White else TextDarkPrimary,
                             fontSize = 14.sp,
                             fontWeight = FontWeight.Bold
@@ -129,7 +155,13 @@ fun AddTransactionScreen(
             Spacer(modifier = Modifier.height(6.dp))
             OutlinedTextField(
                 value = amountText,
-                onValueChange = { amountText = it },
+                onValueChange = {
+                    amountText = it
+                    amountError = null
+                },
+                isError = amountError != null,
+                supportingText = amountError?.let { err -> { Text(err, color = ExpenseRed, fontSize = 12.sp) } },
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                 placeholder = { Text("0", color = TextDarkMuted) },
                 modifier = Modifier.fillMaxWidth(),
                 colors = OutlinedTextFieldDefaults.colors(
@@ -226,6 +258,6 @@ fun AddTransactionScreen(
 @Composable
 fun AddTransactionScreenPreview() {
     WalleyTheme {
-        AddTransactionScreen(onBack = {}, onSaveTransaction = {})
+        AddTransactionScreen(onBack = {}, onSaveTransaction = { _, _, _, _, _ -> })
     }
 }

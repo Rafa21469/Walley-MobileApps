@@ -4,37 +4,47 @@ import com.example.walley.model.TransactionType
 import java.util.regex.Pattern
 
 class BcaParser : AppNotificationParser {
-    override fun parse(title: String, text: String): ParsedTransaction? {
-        val fullText = "$title $text"
 
-        // QRIS Rp 45.500 ke INDOMARET DEMANGAN
-        val qrisPattern = Pattern.compile("qris (?:rp\\.?\\s*)?([0-9.,]+) ke (.+)", Pattern.CASE_INSENSITIVE)
+    private val fallback = IndonesianBankParser("BCA")
+
+    override fun parse(title: String, text: String): ParsedTransaction? {
+        val fullText = stripBalanceAndTrailingInfo("$title $text".trim())
+
+        // Format khas QRIS BCA: "QRIS Rp 45.500 ke INDOMARET DEMANGAN"
+        val qrisPattern = Pattern.compile("qris\\s+$AMOUNT_REGEX\\s+ke\\s+(.+)", Pattern.CASE_INSENSITIVE)
         val qrisMatcher = qrisPattern.matcher(fullText)
         if (qrisMatcher.find()) {
-            val amountStr = qrisMatcher.group(1)?.replace(".", "")?.replace(",", ".") ?: "0"
-            val merchant = qrisMatcher.group(2)?.trim() ?: "QRIS BCA"
-            return ParsedTransaction(
-                merchant = merchant,
-                amount = amountStr.toDoubleOrNull() ?: 0.0,
-                type = TransactionType.EXPENSE,
-                suggestedCategoryName = "Belanja"
-            )
+            val amount = parseIndonesianAmount(qrisMatcher.group(1))
+            if (amount > 0.0) {
+                val merchant = cleanPartyName(qrisMatcher.group(2), "QRIS BCA")
+                return ParsedTransaction(
+                    merchant = merchant,
+                    amount = amount,
+                    type = TransactionType.EXPENSE,
+                    suggestedCategoryName = guessExpenseCategory(merchant, fullText).let {
+                        if (it == "Lainnya") "Belanja" else it
+                    }
+                )
+            }
         }
 
-        // m-Transfer Rp 500.000 ke Budi
-        val transferPattern = Pattern.compile("transfer (?:rp\\.?\\s*)?([0-9.,]+) ke (.+)", Pattern.CASE_INSENSITIVE)
+        // Format khas m-Transfer BCA keluar: "m-Transfer Rp 500.000 ke Budi"
+        val transferPattern = Pattern.compile("transfer\\s+$AMOUNT_REGEX\\s+ke\\s+(.+)", Pattern.CASE_INSENSITIVE)
         val transferMatcher = transferPattern.matcher(fullText)
         if (transferMatcher.find()) {
-            val amountStr = transferMatcher.group(1)?.replace(".", "")?.replace(",", ".") ?: "0"
-            val merchant = "Transfer ke ${transferMatcher.group(2)?.trim()}"
-            return ParsedTransaction(
-                merchant = merchant,
-                amount = amountStr.toDoubleOrNull() ?: 0.0,
-                type = TransactionType.EXPENSE,
-                suggestedCategoryName = "Lainnya"
-            )
+            val amount = parseIndonesianAmount(transferMatcher.group(1))
+            if (amount > 0.0) {
+                val merchant = "Transfer ke ${cleanPartyName(transferMatcher.group(2), "BCA")}"
+                return ParsedTransaction(
+                    merchant = merchant,
+                    amount = amount,
+                    type = TransactionType.EXPENSE,
+                    suggestedCategoryName = "Lainnya"
+                )
+            }
         }
 
-        return null
+        // Mutasi CR/DB BCA mobile, myBCA, blu by BCA ditangani otomatis oleh fallback
+        return fallback.parse(title, text)
     }
 }

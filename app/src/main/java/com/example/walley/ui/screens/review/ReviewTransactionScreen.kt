@@ -7,6 +7,7 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -16,25 +17,54 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.lifecycle.viewmodel.compose.viewModel
 import com.example.walley.R
-import com.example.walley.model.Transaction
+import com.example.walley.model.Category
 import com.example.walley.model.TransactionType
+import com.example.walley.ui.screens.transactions.TransactionsViewModel
 import com.example.walley.ui.theme.*
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun ReviewTransactionScreen(
     transactionId: String,
+    viewModel: TransactionsViewModel = viewModel(),
     onBack: () -> Unit,
     onSaveCorrection: () -> Unit
 ) {
-    var merchant by remember { mutableStateOf("QRIS - Warung Pak Dedi") }
-    var amountText by remember { mutableStateOf("9.000") }
-    var selectedCategory by remember { mutableStateOf("Makan & Minum") }
-    var selectedType by remember { mutableStateOf(TransactionType.EXPENSE) }
-    var note by remember { mutableStateOf("") }
+    val transactions by viewModel.transactionsState.collectAsState()
+    val tx = remember(transactions, transactionId) {
+        transactions.firstOrNull { it.id == transactionId }
+    }
+
+    var merchant by remember(tx?.id) { mutableStateOf(tx?.merchant ?: "") }
+    var amountText by remember(tx?.id) {
+        val amt = tx?.amount ?: 0.0
+        val formatted = if (amt % 1.0 == 0.0) amt.toLong().toString() else amt.toString()
+        mutableStateOf(if (amt > 0.0) formatted else "")
+    }
+    var selectedCategory by remember(tx?.id) { mutableStateOf(tx?.categoryName ?: "Lainnya") }
+    var selectedType by remember(tx?.id) { mutableStateOf(tx?.type ?: TransactionType.EXPENSE) }
+    var note by remember(tx?.id) { mutableStateOf(tx?.note ?: "") }
+    var amountError by remember { mutableStateOf<String?>(null) }
+
+    val localeId = remember { Locale("id", "ID") }
+    val dateLabel = remember(tx?.timestamp) {
+        val ts = tx?.timestamp?.takeIf { it > 0L } ?: System.currentTimeMillis()
+        SimpleDateFormat("EEE, dd MMM yyyy", localeId).format(Date(ts))
+    }
+    val timeLabel = remember(tx?.timestamp) {
+        val ts = tx?.timestamp?.takeIf { it > 0L } ?: System.currentTimeMillis()
+        SimpleDateFormat("HH.mm", localeId).format(Date(ts))
+    }
+    val sourceName = tx?.sourceAppName ?: "Manual"
+    val sourceInitials = sourceName.take(2).uppercase()
 
     Scaffold(
         topBar = {
@@ -58,7 +88,14 @@ fun ReviewTransactionScreen(
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    TextButton(onClick = onBack) {
+                    TextButton(
+                        onClick = {
+                            if (tx != null) {
+                                viewModel.deleteTransaction(tx.id)
+                            }
+                            onBack()
+                        }
+                    ) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Icon(painter = painterResource(R.drawable.ic_trash), contentDescription = "Hapus", modifier = Modifier.size(18.dp), tint = ExpenseRed)
                             Spacer(modifier = Modifier.width(6.dp))
@@ -67,7 +104,29 @@ fun ReviewTransactionScreen(
                     }
 
                     Button(
-                        onClick = onSaveCorrection,
+                        onClick = {
+                            val parsedAmount = amountText
+                                .replace(".", "")
+                                .replace(",", ".")
+                                .replace(" ", "")
+                                .trim()
+                                .toDoubleOrNull()
+                            if (parsedAmount == null || parsedAmount <= 0.0) {
+                                amountError = "Masukkan nominal yang valid"
+                                return@Button
+                            }
+                            if (tx != null) {
+                                viewModel.updateTransaction(
+                                    id = tx.id,
+                                    merchant = merchant,
+                                    amount = parsedAmount,
+                                    type = selectedType,
+                                    categoryName = selectedCategory,
+                                    note = note
+                                )
+                            }
+                            onSaveCorrection()
+                        },
                         colors = ButtonDefaults.buttonColors(containerColor = WalleyDarkNavy, contentColor = Color.White),
                         shape = RoundedCornerShape(12.dp),
                         modifier = Modifier.width(180.dp).height(50.dp)
@@ -94,33 +153,65 @@ fun ReviewTransactionScreen(
                     modifier = Modifier.size(28.dp)
                 ) {
                     Box(contentAlignment = Alignment.Center) {
-                        Text("DA", color = TextDarkPrimary, fontSize = 10.sp, fontWeight = FontWeight.Bold)
+                        Text(sourceInitials, color = TextDarkPrimary, fontSize = 10.sp, fontWeight = FontWeight.Bold)
                     }
                 }
                 Spacer(modifier = Modifier.width(8.dp))
-                Text("Terbaca dari notifikasi DANA, 14.32", color = TextDarkMuted, fontSize = 13.sp)
+                Text(
+                    text = if (tx?.isAutoParsed == true) "Terbaca dari notifikasi $sourceName, $timeLabel" else "Dicatat manual, $timeLabel",
+                    color = TextDarkMuted,
+                    fontSize = 13.sp
+                )
+            }
+
+            if (!tx?.rawText.isNullOrBlank()) {
+                Spacer(modifier = Modifier.height(10.dp))
+                Card(
+                    colors = CardDefaults.cardColors(containerColor = WalleyCardWhite),
+                    shape = RoundedCornerShape(12.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .border(1.dp, WalleyCardBorder, RoundedCornerShape(12.dp))
+                ) {
+                    Column(modifier = Modifier.padding(12.dp)) {
+                        Text("Isi notifikasi asli", color = TextDarkMuted, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
+                        Spacer(modifier = Modifier.height(4.dp))
+                        Text(tx?.rawText ?: "", color = TextDarkSecondary, fontSize = 12.sp, lineHeight = 17.sp)
+                    }
+                }
             }
 
             Spacer(modifier = Modifier.height(16.dp))
 
-            // Big Amount Rp 9.000
-            Row(
+            // Nominal Field
+            Text("Nominal (Rp)", color = TextDarkSecondary, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+            Spacer(modifier = Modifier.height(6.dp))
+            OutlinedTextField(
+                value = amountText,
+                onValueChange = {
+                    amountText = it
+                    amountError = null
+                },
+                isError = amountError != null,
+                supportingText = amountError?.let { err -> { Text(err, color = ExpenseRed, fontSize = 12.sp) } },
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                placeholder = { Text("0", color = TextDarkMuted) },
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Text(
-                    text = "Rp $amountText",
-                    color = WalleyDarkNavy,
-                    fontSize = 38.sp,
-                    fontWeight = FontWeight.Bold
-                )
-            }
+                colors = OutlinedTextFieldDefaults.colors(
+                    focusedTextColor = TextDarkPrimary,
+                    unfocusedTextColor = TextDarkPrimary,
+                    focusedContainerColor = WalleyCardWhite,
+                    unfocusedContainerColor = WalleyCardWhite,
+                    focusedBorderColor = WalleyCyan,
+                    unfocusedBorderColor = WalleyCardBorder
+                ),
+                shape = RoundedCornerShape(12.dp)
+            )
 
-            Spacer(modifier = Modifier.height(24.dp))
+            Spacer(modifier = Modifier.height(16.dp))
 
             // Merchant Field
-            Text("Merchant", color = TextDarkSecondary, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+            Text("Merchant / Pengirim", color = TextDarkSecondary, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
             Spacer(modifier = Modifier.height(6.dp))
             OutlinedTextField(
                 value = merchant,
@@ -157,11 +248,16 @@ fun ReviewTransactionScreen(
                             .height(44.dp)
                             .clip(RoundedCornerShape(8.dp))
                             .background(if (selectedType == TransactionType.EXPENSE) WalleyDarkNavy else Color.Transparent)
-                            .clickable { selectedType = TransactionType.EXPENSE },
+                            .clickable {
+                                selectedType = TransactionType.EXPENSE
+                                if (selectedCategory == "Pemasukan") {
+                                    selectedCategory = "Lainnya"
+                                }
+                            },
                         contentAlignment = Alignment.Center
                     ) {
                         Text(
-                            text = if (selectedType == TransactionType.EXPENSE) "✓ Keluar" else "Keluar",
+                            text = "Keluar",
                             color = if (selectedType == TransactionType.EXPENSE) Color.White else TextDarkPrimary,
                             fontSize = 14.sp,
                             fontWeight = FontWeight.Bold
@@ -174,11 +270,14 @@ fun ReviewTransactionScreen(
                             .height(44.dp)
                             .clip(RoundedCornerShape(8.dp))
                             .background(if (selectedType == TransactionType.INCOME) WalleyDarkNavy else Color.Transparent)
-                            .clickable { selectedType = TransactionType.INCOME },
+                            .clickable {
+                                selectedType = TransactionType.INCOME
+                                selectedCategory = "Pemasukan"
+                            },
                         contentAlignment = Alignment.Center
                     ) {
                         Text(
-                            text = if (selectedType == TransactionType.INCOME) "✓ Masuk" else "Masuk",
+                            text = "Masuk",
                             color = if (selectedType == TransactionType.INCOME) Color.White else TextDarkPrimary,
                             fontSize = 14.sp,
                             fontWeight = FontWeight.Bold
@@ -189,74 +288,33 @@ fun ReviewTransactionScreen(
 
             Spacer(modifier = Modifier.height(16.dp))
 
-            // Kategori Field
+            // Kategori Grid
             Text("Kategori", color = TextDarkSecondary, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
-            Spacer(modifier = Modifier.height(6.dp))
-            Card(
-                colors = CardDefaults.cardColors(containerColor = WalleyCardWhite),
-                shape = RoundedCornerShape(12.dp),
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .border(1.dp, WalleyCardBorder, RoundedCornerShape(12.dp))
-            ) {
-                Row(
-                    modifier = Modifier.padding(14.dp).fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Text(selectedCategory, color = TextDarkPrimary, fontSize = 15.sp, fontWeight = FontWeight.Bold)
-                    Icon(painter = painterResource(R.drawable.ic_chevron_down), contentDescription = null, modifier = Modifier.size(16.dp), tint = TextDarkMuted)
-                }
-            }
-
-            Spacer(modifier = Modifier.height(10.dp))
-
-            // Saran Lain Chips
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text("Saran lain", color = TextDarkMuted, fontSize = 12.sp)
-                Spacer(modifier = Modifier.width(8.dp))
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Surface(
-                        shape = RoundedCornerShape(20.dp),
-                        color = WalleyCardWhite,
-                        modifier = Modifier.border(1.dp, WalleyCardBorder, RoundedCornerShape(20.dp)).clickable { selectedCategory = "Belanja" }
-                    ) {
-                        Text("Belanja", modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp), fontSize = 12.sp, color = TextDarkPrimary)
-                    }
-                    Surface(
-                        shape = RoundedCornerShape(20.dp),
-                        color = WalleyCardWhite,
-                        modifier = Modifier.border(1.dp, WalleyCardBorder, RoundedCornerShape(20.dp)).clickable { selectedCategory = "Lainnya" }
-                    ) {
-                        Text("Lainnya", modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp), fontSize = 12.sp, color = TextDarkPrimary)
-                    }
-                    Surface(
-                        shape = RoundedCornerShape(20.dp),
-                        color = WalleyCardWhite,
-                        modifier = Modifier.border(1.dp, WalleyCardBorder, RoundedCornerShape(20.dp)).clickable { selectedCategory = "Hiburan" }
-                    ) {
-                        Text("Hiburan", modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp), fontSize = 12.sp, color = TextDarkPrimary)
-                    }
-                }
-            }
-
             Spacer(modifier = Modifier.height(8.dp))
-
-            Row(verticalAlignment = Alignment.Top) {
-                Box(
-                    modifier = Modifier
-                        .background(BadgeAutoBg, RoundedCornerShape(6.dp))
-                        .padding(horizontal = 6.dp, vertical = 2.dp)
-                ) {
-                    Text("otomatis", color = BadgeAutoText, fontSize = 10.sp, fontWeight = FontWeight.Bold)
+            val categories = Category.DEFAULT_CATEGORIES
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                categories.chunked(3).forEach { row ->
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        row.forEach { cat ->
+                            val isSelected = selectedCategory == cat.name
+                            FilterChip(
+                                selected = isSelected,
+                                onClick = { selectedCategory = cat.name },
+                                label = { Text(cat.name, fontSize = 12.sp) },
+                                colors = FilterChipDefaults.filterChipColors(
+                                    selectedContainerColor = WalleyDarkNavy,
+                                    selectedLabelColor = Color.White,
+                                    containerColor = WalleyCardWhite,
+                                    labelColor = TextDarkPrimary
+                                ),
+                                modifier = Modifier.weight(1f)
+                            )
+                        }
+                    }
                 }
-                Spacer(modifier = Modifier.width(8.dp))
-                Text(
-                    text = "Kategori '$selectedCategory' ditebak otomatis. Ubah kalau kurang tepat.",
-                    color = TextDarkMuted,
-                    fontSize = 12.sp,
-                    lineHeight = 16.sp
-                )
             }
 
             Spacer(modifier = Modifier.height(20.dp))
@@ -273,7 +331,7 @@ fun ReviewTransactionScreen(
                     Row(modifier = Modifier.padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
                         Icon(painter = painterResource(R.drawable.ic_calendar), contentDescription = null, modifier = Modifier.size(16.dp), tint = TextDarkPrimary)
                         Spacer(modifier = Modifier.width(8.dp))
-                        Text("Rab, 18 Nov 2026", color = TextDarkPrimary, fontSize = 13.sp, fontWeight = FontWeight.Medium)
+                        Text(dateLabel, color = TextDarkPrimary, fontSize = 13.sp, fontWeight = FontWeight.Medium)
                     }
                 }
 
@@ -285,7 +343,7 @@ fun ReviewTransactionScreen(
                     Row(modifier = Modifier.padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
                         Icon(painter = painterResource(R.drawable.ic_clock), contentDescription = null, modifier = Modifier.size(16.dp), tint = TextDarkPrimary)
                         Spacer(modifier = Modifier.width(8.dp))
-                        Text("14.32", color = TextDarkPrimary, fontSize = 13.sp, fontWeight = FontWeight.Medium)
+                        Text(timeLabel, color = TextDarkPrimary, fontSize = 13.sp, fontWeight = FontWeight.Medium)
                     }
                 }
             }
@@ -298,7 +356,7 @@ fun ReviewTransactionScreen(
             OutlinedTextField(
                 value = note,
                 onValueChange = { note = it },
-                placeholder = { Text("Contoh: nasi rames + es teh", color = TextDarkMuted) },
+                placeholder = { Text("Tambahkan catatan...", color = TextDarkMuted) },
                 modifier = Modifier.fillMaxWidth(),
                 colors = OutlinedTextFieldDefaults.colors(
                     focusedTextColor = TextDarkPrimary,

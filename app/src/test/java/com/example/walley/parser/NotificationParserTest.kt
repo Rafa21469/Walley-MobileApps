@@ -6,57 +6,312 @@ import org.junit.Test
 
 class NotificationParserTest {
 
+    // ===== GoPay =====
     @Test
-    fun testDanaExpenseParsing() {
-        val parser = DanaParser()
-        val result = parser.parse("DANA", "Pembayaran Rp 24.000 ke Kopi Janji Jiwa berhasil")
-        
-        assertNotNull(result)
-        assertEquals(24000.0, result!!.amount, 0.01)
-        assertEquals("Kopi Janji Jiwa", result.merchant)
-        assertEquals(TransactionType.EXPENSE, result.type)
-        assertEquals("Makan & Minum", result.suggestedCategoryName)
+    fun testGopayIncomeAndExpenseFormats() {
+        // 1. GoPay Rp 1 masuk
+        val r1 = NotificationParserEngine.parseNotification(
+            "com.gojek.gopay",
+            "Saldo GoPay masuk!",
+            "Kamu menerima Rp1 dari Budi."
+        )
+        assertNotNull(r1)
+        assertEquals(1.0, r1!!.amount, 0.01)
+        assertEquals(TransactionType.INCOME, r1.type)
+        assertEquals("Transfer dari Budi", r1.merchant)
+        assertEquals("Pemasukan", r1.suggestedCategoryName)
+
+        // 2. GoPay saldo bertambah + sisa saldo tidak ikut terambil
+        val r2 = NotificationParserEngine.parseNotification(
+            "com.gojek.gopay",
+            "GoPay",
+            "Yeay! Saldo GoPay bertambah Rp50.000 dari transfer sesama GoPay oleh Budi Santoso. Cek riwayat untuk detailnya."
+        )
+        assertNotNull(r2)
+        assertEquals(50000.0, r2!!.amount, 0.01)
+        assertEquals(TransactionType.INCOME, r2.type)
+        assertEquals("Transfer dari Budi Santoso", r2.merchant)
+
+        // 3. GoPay pengirim di awal
+        val r3 = NotificationParserEngine.parseNotification(
+            "com.gojek.gopay",
+            "GoPay",
+            "Rafa baru saja mengirim Rp1 ke GoPay kamu"
+        )
+        assertNotNull(r3)
+        assertEquals(1.0, r3!!.amount, 0.01)
+        assertEquals(TransactionType.INCOME, r3.type)
+        assertEquals("Transfer dari Rafa", r3.merchant)
+
+        // 4. GoPay pengeluaran + sisa saldo
+        val r4 = NotificationParserEngine.parseNotification(
+            "com.gojek.app",
+            "Transaksi Berhasil!",
+            "Pembayaran GoRide sebesar Rp18.500 ke Driver berhasil. Sisa saldo GoPay kamu Rp125.000."
+        )
+        assertNotNull(r4)
+        assertEquals(18500.0, r4!!.amount, 0.01)
+        assertEquals(TransactionType.EXPENSE, r4.type)
+        assertEquals("Transport", r4.suggestedCategoryName)
+
+        // 5. GoPay format lama
+        val r5 = GopayParser().parse("GoPay", "GoPay Rp 15.000 terpakai untuk GoRide")
+        assertNotNull(r5)
+        assertEquals(15000.0, r5!!.amount, 0.01)
+        assertEquals("GoRide", r5.merchant)
+        assertEquals(TransactionType.EXPENSE, r5.type)
     }
 
+    // ===== DANA =====
     @Test
-    fun testDanaIncomeParsing() {
-        val parser = DanaParser()
-        val result = parser.parse("DANA", "Transfer Rp 50.000 dari Budi")
-        
-        assertNotNull(result)
-        assertEquals(50000.0, result!!.amount, 0.01)
-        assertEquals("Transfer dari Budi", result.merchant)
-        assertEquals(TransactionType.INCOME, result.type)
-        assertEquals("Pemasukan", result.suggestedCategoryName)
+    fun testDanaIncomeAndExpenseFormats() {
+        val inc = NotificationParserEngine.parseNotification(
+            "id.dana",
+            "DANA",
+            "Berhasil! Kamu menerima uang Rp150.000 dari Arief Rahman. Saldo DANA kamu sekarang Rp320.000."
+        )
+        assertNotNull(inc)
+        assertEquals(150000.0, inc!!.amount, 0.01)
+        assertEquals(TransactionType.INCOME, inc.type)
+        assertEquals("Transfer dari Arief Rahman", inc.merchant)
+
+        val exp = NotificationParserEngine.parseNotification(
+            "id.dana",
+            "DANA",
+            "Pembayaran berhasil sebesar Rp45.000 ke merchant Indomaret via DANA QRIS. Sisa saldo: Rp275.000."
+        )
+        assertNotNull(exp)
+        assertEquals(45000.0, exp!!.amount, 0.01)
+        assertEquals(TransactionType.EXPENSE, exp.type)
+        assertEquals("Indomaret", exp.merchant)
+        assertEquals("Belanja", exp.suggestedCategoryName)
+
+        val expClassic = DanaParser().parse("DANA", "Pembayaran Rp 24.000 ke Kopi Janji Jiwa berhasil")
+        assertNotNull(expClassic)
+        assertEquals(24000.0, expClassic!!.amount, 0.01)
+        assertEquals("Kopi Janji Jiwa", expClassic.merchant)
+        assertEquals("Makan & Minum", expClassic.suggestedCategoryName)
     }
 
+    // ===== OVO =====
     @Test
-    fun testGopayParsing() {
-        val parser = GopayParser()
-        val result = parser.parse("GoPay", "GoPay Rp 15.000 terpakai untuk GoRide")
-        
-        assertNotNull(result)
-        assertEquals(15000.0, result!!.amount, 0.01)
-        assertEquals("GoRide", result.merchant)
-        assertEquals(TransactionType.EXPENSE, result.type)
-        assertEquals("Transport", result.suggestedCategoryName)
+    fun testOvoIncomeAndExpenseFormats() {
+        val inc = NotificationParserEngine.parseNotification(
+            "ovo.id",
+            "OVO",
+            "Top Up OVO Cash sebesar Rp100.000 melalui BCA Mobile berhasil. Saldo OVO Cash kamu saat ini Rp450.000."
+        )
+        assertNotNull(inc)
+        assertEquals(100000.0, inc!!.amount, 0.01)
+        assertEquals(TransactionType.INCOME, inc.type)
+        assertEquals("Top Up dari BCA Mobile", inc.merchant)
+
+        val exp = NotificationParserEngine.parseNotification(
+            "ovo.id",
+            "OVO",
+            "Transaksi Berhasil! Pembayaran GrabFood senilai Rp65.000 menggunakan OVO Cash telah diproses."
+        )
+        assertNotNull(exp)
+        assertEquals(65000.0, exp!!.amount, 0.01)
+        assertEquals(TransactionType.EXPENSE, exp.type)
+        assertEquals("GrabFood", exp.merchant)
+        assertEquals("Makan & Minum", exp.suggestedCategoryName)
     }
 
+    // ===== ShopeePay =====
     @Test
-    fun testBcaQrisParsing() {
-        val parser = BcaParser()
-        val result = parser.parse("BCA Mobile", "QRIS Rp 45.500 ke INDOMARET DEMANGAN")
-        
-        assertNotNull(result)
-        assertEquals(45500.0, result!!.amount, 0.01)
-        assertEquals("INDOMARET DEMANGAN", result.merchant)
-        assertEquals(TransactionType.EXPENSE, result.type)
+    fun testShopeePayIncomeAndExpenseFormats() {
+        val inc = NotificationParserEngine.parseNotification(
+            "com.shopeepay.id",
+            "ShopeePay",
+            "Pengembalian Dana (Refund) sebesar Rp75.000 untuk pesanan #240310ABC telah masuk ke ShopeePay kamu."
+        )
+        assertNotNull(inc)
+        assertEquals(75000.0, inc!!.amount, 0.01)
+        assertEquals(TransactionType.INCOME, inc.type)
+        assertEquals("Refund ShopeePay", inc.merchant)
+
+        val exp = NotificationParserEngine.parseNotification(
+            "com.shopee.id",
+            "ShopeePay",
+            "Kamu telah membayar pesanan Shopee sebesar Rp112.500 menggunakan ShopeePay. Saldo tersisa: Rp88.000."
+        )
+        assertNotNull(exp)
+        assertEquals(112500.0, exp!!.amount, 0.01)
+        assertEquals(TransactionType.EXPENSE, exp.type)
+        assertEquals("Belanja", exp.suggestedCategoryName)
     }
 
+    // ===== BCA mobile & myBCA =====
     @Test
-    fun testPromoNotificationIgnored() {
-        val parser = DanaParser()
-        val result = parser.parse("DANA", "Promo Diskon 50% untuk pembelian Pulsa!")
-        assertNull(result)
+    fun testBcaMobileAndMyBcaFormats() {
+        val mutasiCr = NotificationParserEngine.parseNotification(
+            "com.bca",
+            "m-BCA",
+            "Mutasi CR 06/12 14:20:05 TRSF E-BANKING /BY. SITI NURHALIZA Rp500.000,00 Saldo Rp4.250.000,00"
+        )
+        assertNotNull(mutasiCr)
+        assertEquals(500000.0, mutasiCr!!.amount, 0.01)
+        assertEquals(TransactionType.INCOME, mutasiCr.type)
+        assertEquals("Transfer dari SITI NURHALIZA", mutasiCr.merchant)
+
+        val mutasiDb = NotificationParserEngine.parseNotification(
+            "com.bca.mybca.omni.android",
+            "myBCA",
+            "Mutasi DB 06/12 15:00:12 TRANSFER M-BCA KE 1234567890 ANDI Rp150.000,00 Saldo Rp4.100.000,00"
+        )
+        assertNotNull(mutasiDb)
+        assertEquals(150000.0, mutasiDb!!.amount, 0.01)
+        assertEquals(TransactionType.EXPENSE, mutasiDb.type)
+        assertEquals("Transfer ke ANDI", mutasiDb.merchant)
+
+        val qris = BcaParser().parse("BCA Mobile", "QRIS Rp 45.500 ke INDOMARET DEMANGAN")
+        assertNotNull(qris)
+        assertEquals(45500.0, qris!!.amount, 0.01)
+        assertEquals("INDOMARET DEMANGAN", qris.merchant)
+        assertEquals(TransactionType.EXPENSE, qris.type)
+    }
+
+    // ===== Livin' by Mandiri =====
+    @Test
+    fun testMandiriLivinFormats() {
+        val inc = NotificationParserEngine.parseNotification(
+            "id.bmri.livin",
+            "Livin' by Mandiri",
+            "Trx Berhasil: Diterima transfer via BI-FAST dari PT MAKMUR JAYA sebesar Rp2.500.000,00 pada 06/12/2026 10:15:20. Saldo: Rp10.500.000,00."
+        )
+        assertNotNull(inc)
+        assertEquals(2500000.0, inc!!.amount, 0.01)
+        assertEquals(TransactionType.INCOME, inc.type)
+        assertEquals("Transfer dari PT MAKMUR JAYA", inc.merchant)
+
+        val exp = NotificationParserEngine.parseNotification(
+            "id.bmri.livin",
+            "Livin' by Mandiri",
+            "Trx Berhasil: QRIS Payment ke KOPI KENANGAN sebesar Rp24.000,00 pada 06/12/2026 12:30:10. Ref: MTI12345678."
+        )
+        assertNotNull(exp)
+        assertEquals(24000.0, exp!!.amount, 0.01)
+        assertEquals(TransactionType.EXPENSE, exp.type)
+        assertEquals("KOPI KENANGAN", exp.merchant)
+        assertEquals("Makan & Minum", exp.suggestedCategoryName)
+    }
+
+    // ===== BNI Mobile & wondr by BNI =====
+    @Test
+    fun testBniAndWondrFormats() {
+        val bniInc = NotificationParserEngine.parseNotification(
+            "src.com.bni",
+            "BNI Notification",
+            "Rekening 987654321 bertambah Rp1.000.000,00 pada 06-12-2026 09:00:15 oleh Transfer Pihak Lain. Saldo akhir Rp7.500.000,00"
+        )
+        assertNotNull(bniInc)
+        assertEquals(1000000.0, bniInc!!.amount, 0.01)
+        assertEquals(TransactionType.INCOME, bniInc.type)
+
+        val bniExp = NotificationParserEngine.parseNotification(
+            "src.com.bni",
+            "BNI Notification",
+            "Rekening 987654321 terdebit Rp250.000,00 pada 06-12-2026 16:45:22 untuk Pembayaran PLN Pascabayar. Saldo akhir Rp7.250.000,00"
+        )
+        assertNotNull(bniExp)
+        assertEquals(250000.0, bniExp!!.amount, 0.01)
+        assertEquals(TransactionType.EXPENSE, bniExp.type)
+        assertEquals("Pembayaran PLN Pascabayar", bniExp.merchant)
+
+        val wondrInc = NotificationParserEngine.parseNotification(
+            "id.bni.wondr",
+            "Yeay, uang masuk!",
+            "Kamu baru saja menerima Rp1.500.000 dari Dewi Lestari melalui BI-FAST. Cek dompet finansialmu sekarang."
+        )
+        assertNotNull(wondrInc)
+        assertEquals(1500000.0, wondrInc!!.amount, 0.01)
+        assertEquals(TransactionType.INCOME, wondrInc.type)
+        assertEquals("Transfer dari Dewi Lestari", wondrInc.merchant)
+
+        val wondrExp = NotificationParserEngine.parseNotification(
+            "id.bni.wondr",
+            "Transaksi Berhasil!",
+            "Kamu telah membayar belanjaan senilai Rp340.000 di Supermarket menggunakan wondr by BNI."
+        )
+        assertNotNull(wondrExp)
+        assertEquals(340000.0, wondrExp!!.amount, 0.01)
+        assertEquals(TransactionType.EXPENSE, wondrExp.type)
+        assertEquals("Supermarket", wondrExp.merchant)
+        assertEquals("Belanja", wondrExp.suggestedCategoryName)
+    }
+
+    // ===== SeaBank =====
+    @Test
+    fun testSeaBankFormats() {
+        val inc = NotificationParserEngine.parseNotification(
+            "id.co.bankbkemobile.digitalbank",
+            "SeaBank",
+            "Berhasil! Kamu menerima transfer Rp250.000 dari Shopee Seller Balance ke rekening SeaBank kamu."
+        )
+        assertNotNull(inc)
+        assertEquals(250000.0, inc!!.amount, 0.01)
+        assertEquals(TransactionType.INCOME, inc.type)
+        assertEquals("Transfer dari Shopee Seller Balance", inc.merchant)
+
+        val exp = NotificationParserEngine.parseNotification(
+            "id.co.bankbkemobile.digitalbank",
+            "SeaBank",
+            "Transfer berhasil! Kamu telah mengirim Rp100.000 ke BCA (No. Rek: 123xxxx) dengan biaya admin Rp0."
+        )
+        assertNotNull(exp)
+        assertEquals(100000.0, exp!!.amount, 0.01)
+        assertEquals(TransactionType.EXPENSE, exp.type)
+    }
+
+    // ===== BRImo & Bank Lainnya =====
+    @Test
+    fun testBrimoAndOtherBanksFormats() {
+        val brimoInc = NotificationParserEngine.parseNotification(
+            "id.co.bri.brimo",
+            "BRImo",
+            "Berhasil! Mutasi Masuk Transfer Brimo dari RAHMAT HIDAYAT Rp750.000,00 pada 06/12/2026 08:30:45. Saldo Rp3.100.000,00"
+        )
+        assertNotNull(brimoInc)
+        assertEquals(750000.0, brimoInc!!.amount, 0.01)
+        assertEquals(TransactionType.INCOME, brimoInc.type)
+        assertEquals("Transfer dari RAHMAT HIDAYAT", brimoInc.merchant)
+
+        val brimoExp = NotificationParserEngine.parseNotification(
+            "id.co.bri.brimo",
+            "BRImo",
+            "Transaksi Berhasil Pembelian Pulsa Telkomsel Rp50.000,00 ke nomor 0812XXXXXXXX pada 06/12/2026 19:10:00. Saldo Rp3.050.000,00"
+        )
+        assertNotNull(brimoExp)
+        assertEquals(50000.0, brimoExp!!.amount, 0.01)
+        assertEquals(TransactionType.EXPENSE, brimoExp.type)
+        assertEquals("Pulsa Telkomsel", brimoExp.merchant)
+
+        val jagoInc = NotificationParserEngine.parseNotification(
+            "com.jago.digitalBanking",
+            "Bank Jago",
+            "Uang masuk Rp 200.000 dari Dinda"
+        )
+        assertNotNull(jagoInc)
+        assertEquals(200000.0, jagoInc!!.amount, 0.01)
+        assertEquals(TransactionType.INCOME, jagoInc.type)
+        assertEquals("Transfer dari Dinda", jagoInc.merchant)
+    }
+
+    // ===== Noise & Security Filtering =====
+    @Test
+    fun testPromoOtpAndNonPaymentAppsIgnored() {
+        assertNull(NotificationParserEngine.parseNotification("id.dana", "DANA", "Promo Diskon 50% untuk pembelian Pulsa!"))
+        assertNull(NotificationParserEngine.parseNotification("com.gojek.gopay", "GoPay", "Promo Cashback 50% s/d Rp 20.000 khusus hari ini!"))
+        assertNull(NotificationParserEngine.parseNotification("id.bmri.livin", "Livin'", "Kode OTP Anda 123456. Jangan bagikan ke siapapun."))
+
+        // Non-payment apps (termasuk yang mengandung substring 'ovo' seperti lenovo) HARUS ditolak
+        assertFalse(NotificationParserEngine.isSupportedPaymentApp("com.whatsapp"))
+        assertFalse(NotificationParserEngine.isSupportedPaymentApp("com.lenovo.anyshare.gps"))
+        assertTrue(NotificationParserEngine.isSupportedPaymentApp("ovo.id"))
+        assertTrue(NotificationParserEngine.isSupportedPaymentApp("id.co.bankbkemobile.digitalbank"))
+        assertTrue(NotificationParserEngine.isSupportedPaymentApp("id.bni.wondr"))
+        assertTrue(NotificationParserEngine.isSupportedPaymentApp("src.com.bni"))
+        assertTrue(NotificationParserEngine.isSupportedPaymentApp("id.co.cimbniaga.mobile.android"))
     }
 }

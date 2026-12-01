@@ -4,156 +4,161 @@ import android.app.Application
 import android.util.Log
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
-import com.example.walley.data.local.WalleyDatabase
 import com.example.walley.data.local.entity.TransactionEntity
 import com.example.walley.data.repository.TransactionRepository
+import com.example.walley.model.Category
 import com.example.walley.model.Transaction
 import com.example.walley.model.TransactionType
-import kotlinx.coroutines.flow.Flow
-import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
-import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import java.text.SimpleDateFormat
+import java.util.Calendar
 import java.util.Date
 import java.util.Locale
 import java.util.UUID
 
 class TransactionsViewModel(application: Application) : AndroidViewModel(application) {
 
-    private val repository: TransactionRepository? = try {
-        val db = WalleyDatabase.getDatabase(application)
-        TransactionRepository(db.transactionDao(), db.merchantMappingDao())
-    } catch (e: Throwable) {
-        Log.e("TransactionsVM", "Error initializing Room DB, falling back to in-memory state: ${e.message}")
-        null
+    private val repository = TransactionRepository(application)
+
+    init {
+        // Muat data dari disk di background (Dispatchers.IO), bukan di main thread.
+        viewModelScope.launch { repository.ensureLoaded() }
     }
 
-    private val _localState = MutableStateFlow(Transaction.MOCK_TRANSACTIONS)
+    val transactionsState: StateFlow<List<Transaction>> = repository.allTransactions
+        .map { entities -> entities.toUiModels() }
+        .flowOn(Dispatchers.Default)
+        .stateIn(
+            scope = viewModelScope,
+            // Eagerly: data tetap "hangat" selama app hidup, jadi pindah tab tidak memicu reload.
+            started = SharingStarted.Eagerly,
+            initialValue = repository.allTransactions.value.toUiModels()
+        )
 
-    val transactionsState: StateFlow<List<Transaction>> = if (repository != null) {
-        repository.allTransactions
-            .map { entities ->
-                if (entities.isEmpty()) {
-                    seedInitialData()
-                    _localState.value
-                } else {
-                    entities.map { entity ->
-                        val timeFormat = SimpleDateFormat("HH.mm", Locale("id", "ID"))
-                        val timeStr = timeFormat.format(Date(entity.timestamp))
-
-                        Transaction(
-                            id = entity.id,
-                            merchant = entity.merchant,
-                            amount = entity.amount,
-                            type = if (entity.type == "INCOME") TransactionType.INCOME else TransactionType.EXPENSE,
-                            categoryId = entity.categoryId,
-                            categoryName = entity.categoryName,
-                            dateFormatted = timeStr,
-                            dayGroup = entity.dayGroup,
-                            isAutoParsed = entity.isAutoParsed,
-                            needsReview = entity.needsReview,
-                            sourceAppName = entity.sourceAppName,
-                            rawText = entity.rawText,
-                            note = entity.note
-                        )
-                    }
-                }
-            }
-            .stateIn(
-                scope = viewModelScope,
-                started = SharingStarted.WhileSubscribed(5000),
-                initialValue = Transaction.MOCK_TRANSACTIONS
+    private fun List<TransactionEntity>.toUiModels(): List<Transaction> {
+        if (isEmpty()) return emptyList()
+        val localeId = Locale("id", "ID")
+        val timeFormat = SimpleDateFormat("HH.mm", localeId)
+        val dayFormat = SimpleDateFormat("EEE, dd MMM yyyy", localeId)
+        return map { entity ->
+            Transaction(
+                id = entity.id,
+                merchant = entity.merchant,
+                amount = entity.amount,
+                type = if (entity.type == "INCOME") TransactionType.INCOME else TransactionType.EXPENSE,
+                categoryId = entity.categoryId,
+                categoryName = entity.categoryName,
+                dateFormatted = timeFormat.format(Date(entity.timestamp)),
+                dayGroup = formatDayGroup(entity.timestamp, dayFormat),
+                isAutoParsed = entity.isAutoParsed,
+                needsReview = entity.needsReview,
+                sourceAppName = entity.sourceAppName,
+                rawText = entity.rawText,
+                note = entity.note,
+                timestamp = entity.timestamp
             )
-    } else {
-        _localState
+        }
     }
 
-    private fun seedInitialData() {
-        repository?.let { repo ->
-            viewModelScope.launch {
-                try {
-                    Transaction.MOCK_TRANSACTIONS.forEach { tx ->
-                        val entity = TransactionEntity(
-                            id = tx.id,
-                            merchant = tx.merchant,
-                            amount = tx.amount,
-                            type = tx.type.name,
-                            categoryId = tx.categoryId,
-                            categoryName = tx.categoryName,
-                            timestamp = System.currentTimeMillis(),
-                            dayGroup = tx.dayGroup,
-                            isAutoParsed = tx.isAutoParsed,
-                            needsReview = tx.needsReview,
-                            sourceAppName = tx.sourceAppName,
-                            rawText = tx.rawText,
-                            note = tx.note
-                        )
-                        repo.insertTransaction(entity)
-                    }
-                } catch (e: Throwable) {
-                    Log.e("TransactionsVM", "Error seeding data: ${e.message}")
-                }
-            }
+    private fun formatDayGroup(timestamp: Long, fallbackFormat: SimpleDateFormat): String {
+        if (timestamp <= 0L) return "Hari ini"
+        val now = Calendar.getInstance()
+        val target = Calendar.getInstance().apply { timeInMillis = timestamp }
+        return when {
+            now.get(Calendar.YEAR) == target.get(Calendar.YEAR) &&
+                now.get(Calendar.DAY_OF_YEAR) == target.get(Calendar.DAY_OF_YEAR) -> "Hari ini"
+            now.get(Calendar.YEAR) == target.get(Calendar.YEAR) &&
+                now.get(Calendar.DAY_OF_YEAR) - target.get(Calendar.DAY_OF_YEAR) == 1 -> "Kemarin"
+            else -> fallbackFormat.format(Date(timestamp))
         }
+    }
+
+    private fun resolveCategoryId(categoryName: String): String {
+        return Category.DEFAULT_CATEGORIES
+            .firstOrNull { it.name.equals(categoryName, ignoreCase = true) }
+            ?.id ?: "cat_6"
+    }
+
+    fun getTransactionById(id: String): Transaction? {
+        return transactionsState.value.firstOrNull { it.id == id }
     }
 
     fun addManualTransaction(merchant: String, amount: Double, type: TransactionType, categoryName: String, note: String) {
         val now = System.currentTimeMillis()
-        val newTx = Transaction(
-            id = UUID.randomUUID().toString(),
-            merchant = merchant,
-            amount = amount,
-            type = type,
-            categoryId = "cat_1",
-            categoryName = categoryName,
-            dateFormatted = SimpleDateFormat("HH.mm", Locale("id", "ID")).format(Date(now)),
-            dayGroup = "Hari ini",
-            isAutoParsed = false,
-            needsReview = false,
-            sourceAppName = null,
-            note = note.ifBlank { null }
-        )
+        val catId = resolveCategoryId(categoryName)
 
-        _localState.value = listOf(newTx) + _localState.value
+        viewModelScope.launch {
+            try {
+                val entity = TransactionEntity(
+                    id = UUID.randomUUID().toString(),
+                    merchant = merchant.trim(),
+                    amount = amount,
+                    type = type.name,
+                    categoryId = catId,
+                    categoryName = categoryName,
+                    timestamp = now,
+                    dayGroup = "Hari ini",
+                    isAutoParsed = false,
+                    needsReview = false,
+                    sourceAppName = null,
+                    note = note.trim().ifBlank { null }
+                )
+                repository.insertTransaction(entity)
+            } catch (e: Throwable) {
+                Log.e("TransactionsVM", "Error inserting manual transaction: ${e.message}")
+            }
+        }
+    }
 
-        repository?.let { repo ->
-            viewModelScope.launch {
-                try {
-                    val entity = TransactionEntity(
-                        id = newTx.id,
-                        merchant = newTx.merchant,
-                        amount = newTx.amount,
-                        type = newTx.type.name,
-                        categoryId = newTx.categoryId,
-                        categoryName = newTx.categoryName,
-                        timestamp = now,
-                        dayGroup = "Hari ini",
-                        isAutoParsed = false,
-                        needsReview = false,
-                        sourceAppName = null,
-                        note = newTx.note
-                    )
-                    repo.insertTransaction(entity)
-                } catch (e: Throwable) {
-                    Log.e("TransactionsVM", "Error inserting manual transaction: ${e.message}")
-                }
+    fun updateTransaction(
+        id: String,
+        merchant: String,
+        amount: Double,
+        type: TransactionType,
+        categoryName: String,
+        note: String
+    ) {
+        val existing = getTransactionById(id) ?: return
+        val catId = resolveCategoryId(categoryName)
+        val cleanMerchant = merchant.trim().ifBlank { existing.merchant }
+
+        viewModelScope.launch {
+            try {
+                val entity = TransactionEntity(
+                    id = existing.id,
+                    merchant = cleanMerchant,
+                    amount = amount,
+                    type = type.name,
+                    categoryId = catId,
+                    categoryName = categoryName,
+                    timestamp = existing.timestamp.takeIf { it > 0L } ?: System.currentTimeMillis(),
+                    dayGroup = existing.dayGroup,
+                    isAutoParsed = existing.isAutoParsed,
+                    needsReview = false,
+                    sourceAppName = existing.sourceAppName,
+                    rawText = existing.rawText,
+                    note = note.trim().ifBlank { null }
+                )
+                repository.insertTransaction(entity)
+                repository.saveMerchantCategoryMapping(cleanMerchant, catId, categoryName)
+            } catch (e: Throwable) {
+                Log.e("TransactionsVM", "Error updating transaction: ${e.message}")
             }
         }
     }
 
     fun deleteTransaction(id: String) {
-        _localState.value = _localState.value.filterNot { it.id == id }
-        repository?.let { repo ->
-            viewModelScope.launch {
-                try {
-                    repo.deleteTransaction(id)
-                } catch (e: Throwable) {
-                    Log.e("TransactionsVM", "Error deleting transaction: ${e.message}")
-                }
+        viewModelScope.launch {
+            try {
+                repository.deleteTransaction(id)
+            } catch (e: Throwable) {
+                Log.e("TransactionsVM", "Error deleting transaction: ${e.message}")
             }
         }
     }

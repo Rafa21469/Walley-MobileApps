@@ -8,6 +8,9 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -17,13 +20,46 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.lifecycle.viewmodel.compose.viewModel
 import com.example.walley.R
+import com.example.walley.model.TransactionType
+import com.example.walley.ui.screens.transactions.TransactionsViewModel
 import com.example.walley.ui.screens.transactions.formatRupiah
 import com.example.walley.ui.theme.*
 
 @Composable
-fun SummaryScreen() {
-    val totalExpense = 1284500.0
+fun SummaryScreen(
+    viewModel: TransactionsViewModel = viewModel()
+) {
+    val transactions by viewModel.transactionsState.collectAsState()
+
+    // Hitung sekali per perubahan data, bukan setiap recomposition/frame animasi.
+    val expenseByCategory = remember(transactions) {
+        transactions
+            .filter { it.type == TransactionType.EXPENSE }
+            .groupBy { it.categoryName }
+            .mapValues { (_, list) -> list.sumOf { it.amount } }
+    }
+    val totalExpense = remember(expenseByCategory) { expenseByCategory.values.sum() }
+    val totalIncome = remember(transactions) {
+        transactions
+            .filter { it.type == TransactionType.INCOME }
+            .sumOf { it.amount }
+    }
+    val netBalance = totalIncome - totalExpense
+
+    val monthlyBudget = 3000000.0
+    val budgetPct = if (monthlyBudget > 0) ((totalExpense / monthlyBudget) * 100).toInt() else 0
+
+    val categoryList = remember {
+        listOf(
+            "Makan & Minum" to R.drawable.ic_soup,
+            "Transport" to R.drawable.ic_car_front,
+            "Belanja" to R.drawable.ic_handbag,
+            "Hiburan" to R.drawable.ic_gamepad,
+            "Lainnya" to R.drawable.ic_more_horizontal
+        )
+    }
 
     Scaffold(
         containerColor = WalleyLightBackground
@@ -57,7 +93,7 @@ fun SummaryScreen() {
                                 Text("<", color = Color.White, fontSize = 16.sp, modifier = Modifier.clickable { })
                                 Spacer(modifier = Modifier.width(12.dp))
                                 Text(
-                                    text = "November 2026",
+                                    text = "Bulan Ini",
                                     color = Color.White,
                                     fontSize = 16.sp,
                                     fontWeight = FontWeight.Bold
@@ -78,20 +114,47 @@ fun SummaryScreen() {
                             fontWeight = FontWeight.Bold
                         )
 
-                        Spacer(modifier = Modifier.height(6.dp))
+                        Spacer(modifier = Modifier.height(10.dp))
+
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Column {
+                                Text("Total pemasukan", color = Color.White.copy(alpha = 0.7f), fontSize = 12.sp)
+                                Text(
+                                    text = "+${formatRupiah(totalIncome)}",
+                                    color = IncomeCyan,
+                                    fontSize = 16.sp,
+                                    fontWeight = FontWeight.Bold
+                                )
+                            }
+                            Column(horizontalAlignment = Alignment.End) {
+                                Text("Selisih bersih", color = Color.White.copy(alpha = 0.7f), fontSize = 12.sp)
+                                Text(
+                                    text = if (netBalance >= 0) "+${formatRupiah(netBalance)}" else "-${formatRupiah(-netBalance)}",
+                                    color = if (netBalance >= 0) Color.White else Color(0xFFFCA5A5),
+                                    fontSize = 16.sp,
+                                    fontWeight = FontWeight.Bold
+                                )
+                            }
+                        }
+
+                        Spacer(modifier = Modifier.height(10.dp))
 
                         Row(
                             modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.SpaceBetween
                         ) {
-                            Text("Rata-rata Rp 71.361 / hari", color = Color.White.copy(alpha = 0.7f), fontSize = 12.sp)
-                            Text("71% dari anggaran", color = Color.White.copy(alpha = 0.7f), fontSize = 12.sp)
+                            Text("${transactions.size} Transaksi Tercatat", color = Color.White.copy(alpha = 0.7f), fontSize = 12.sp)
+                            Text("$budgetPct% dari anggaran", color = Color.White.copy(alpha = 0.7f), fontSize = 12.sp)
                         }
                     }
                 }
             }
 
-            // Section "Per kategori" (Matching Image 5)
+            // Section "Per kategori"
             item {
                 Text("Per kategori", color = TextDarkPrimary, fontSize = 16.sp, fontWeight = FontWeight.Bold)
             }
@@ -103,16 +166,24 @@ fun SummaryScreen() {
                     modifier = Modifier.fillMaxWidth().border(1.dp, WalleyCardBorder, RoundedCornerShape(16.dp))
                 ) {
                     Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
-                        CategoryProgressRow(R.drawable.ic_soup, "Makan & Minum", "Rp 612.000", "48%", 0.48f)
-                        CategoryProgressRow(R.drawable.ic_car_front, "Transport", "Rp 248.500", "19%", 0.19f)
-                        CategoryProgressRow(R.drawable.ic_handbag, "Belanja", "Rp 190.000", "15%", 0.15f)
-                        CategoryProgressRow(R.drawable.ic_gamepad, "Hiburan", "Rp 134.000", "10%", 0.10f)
-                        CategoryProgressRow(R.drawable.ic_more_horizontal, "Lainnya", "Rp 100.000", "8%", 0.08f)
+                        if (totalExpense == 0.0) {
+                            Text("Belum ada transaksi pengeluaran bulan ini.", color = TextDarkMuted, fontSize = 13.sp)
+                        } else {
+                            categoryList.forEach { (catName, iconRes) ->
+                                val catTotal = expenseByCategory[catName] ?: 0.0
+                                val pct = (catTotal / totalExpense).toFloat()
+                                val pctStr = "${(pct * 100).toInt()}%"
+
+                                if (catTotal > 0) {
+                                    CategoryProgressRow(iconRes, catName, formatRupiah(catTotal), pctStr, pct)
+                                }
+                            }
+                        }
                     }
                 }
             }
 
-            // Section "Batas anggaran" (Matching Image 5)
+            // Section "Batas anggaran"
             item {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
@@ -135,11 +206,28 @@ fun SummaryScreen() {
                     modifier = Modifier.fillMaxWidth().border(1.dp, WalleyCardBorder, RoundedCornerShape(16.dp))
                 ) {
                     Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
-                        BudgetLimitRow("Makan & Minum", "Rp 612.000", "Rp 700.000", "⚠️ 87% • Hampir habis", isWarning = true, progress = 0.87f)
-                        Divider(color = WalleyCardBorder)
-                        BudgetLimitRow("Transport", "Rp 248.500", "Rp 400.000", "Sisa Rp 151.500", isWarning = false, progress = 0.62f)
-                        Divider(color = WalleyCardBorder)
-                        BudgetLimitRow("Hiburan", "Rp 134.000", "Rp 150.000", "⚠️ 89% • Hampir habis", isWarning = true, progress = 0.89f)
+                        val catLimits = listOf(
+                            "Makan & Minum" to 1000000.0,
+                            "Transport" to 500000.0,
+                            "Belanja" to 800000.0,
+                            "Hiburan" to 300000.0
+                        )
+
+                        catLimits.forEachIndexed { index, (catName, limit) ->
+                            val spent = expenseByCategory[catName] ?: 0.0
+                            val pct = (spent / limit).toFloat()
+                            val isWarning = pct >= 0.8f
+                            val statusStr = when {
+                                pct >= 1f -> "⚠️ ${(pct * 100).toInt()}% • Melebihi batas"
+                                isWarning -> "⚠️ ${(pct * 100).toInt()}% • Hampir habis"
+                                else -> "Sisa ${formatRupiah(limit - spent)}"
+                            }
+
+                            BudgetLimitRow(catName, formatRupiah(spent), formatRupiah(limit), statusStr, isWarning, pct.coerceIn(0f, 1f))
+                            if (index < catLimits.size - 1) {
+                                HorizontalDivider(color = WalleyCardBorder)
+                            }
+                        }
                     }
                 }
             }

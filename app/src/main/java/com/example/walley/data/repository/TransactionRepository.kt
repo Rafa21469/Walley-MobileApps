@@ -1,41 +1,47 @@
 package com.example.walley.data.repository
 
-import com.example.walley.data.local.dao.MerchantMappingDao
-import com.example.walley.data.local.dao.TransactionDao
+import android.content.Context
+import com.example.walley.data.local.WalleySQLiteHelper
 import com.example.walley.data.local.entity.MerchantMappingEntity
 import com.example.walley.data.local.entity.TransactionEntity
-import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.withContext
 
-class TransactionRepository(
-    private val transactionDao: TransactionDao,
-    private val merchantMappingDao: MerchantMappingDao
-) {
-    val allTransactions: Flow<List<TransactionEntity>> = transactionDao.getAllTransactions()
-    val transactionsNeedingReview: Flow<List<TransactionEntity>> = transactionDao.getTransactionsNeedingReview()
+/**
+ * Semua akses database dijalankan di Dispatchers.IO supaya main thread
+ * (yang menggambar animasi/UI) tidak pernah tertahan oleh disk I/O.
+ */
+class TransactionRepository(context: Context) {
+    private val helper = WalleySQLiteHelper.getInstance(context)
 
-    suspend fun insertTransaction(transaction: TransactionEntity) {
-        transactionDao.insertTransaction(transaction)
+    val allTransactions: StateFlow<List<TransactionEntity>> = helper.transactionsFlow
+
+    suspend fun ensureLoaded() = withContext(Dispatchers.IO) {
+        helper.ensureLoaded()
     }
 
-    suspend fun updateTransaction(transaction: TransactionEntity) {
-        transactionDao.updateTransaction(transaction)
+    suspend fun insertTransaction(transaction: TransactionEntity) = withContext(Dispatchers.IO) {
+        helper.insertTransaction(transaction)
     }
 
-    suspend fun deleteTransaction(id: String) {
-        transactionDao.deleteTransactionById(id)
+    suspend fun deleteTransaction(id: String) = withContext(Dispatchers.IO) {
+        helper.deleteTransaction(id)
     }
 
-    suspend fun saveMerchantCategoryMapping(merchantName: String, categoryId: String, categoryName: String) {
-        val mapping = MerchantMappingEntity(
-            merchantNameNormalized = merchantName.lowercase().trim(),
-            categoryId = categoryId,
-            categoryName = categoryName,
-            lastUpdated = System.currentTimeMillis()
-        )
-        merchantMappingDao.insertOrUpdateMapping(mapping)
-    }
+    suspend fun saveMerchantCategoryMapping(merchantName: String, categoryId: String, categoryName: String) =
+        withContext(Dispatchers.IO) {
+            val mapping = MerchantMappingEntity(
+                merchantNameNormalized = merchantName.lowercase().trim(),
+                categoryId = categoryId,
+                categoryName = categoryName,
+                lastUpdated = System.currentTimeMillis()
+            )
+            helper.insertOrUpdateMapping(mapping)
+        }
 
-    suspend fun getCategoryForMerchant(merchantName: String): MerchantMappingEntity? {
-        return merchantMappingDao.getMappingForMerchant(merchantName.lowercase().trim())
-    }
+    suspend fun getCategoryForMerchant(merchantName: String): MerchantMappingEntity? =
+        withContext(Dispatchers.IO) {
+            helper.getMappingForMerchant(merchantName.lowercase().trim())
+        }
 }
