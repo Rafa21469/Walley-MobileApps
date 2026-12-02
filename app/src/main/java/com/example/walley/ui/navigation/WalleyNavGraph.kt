@@ -9,9 +9,14 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -23,6 +28,7 @@ import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import androidx.lifecycle.viewmodel.compose.viewModel
+import com.example.walley.ui.auth.AuthViewModel
 import com.example.walley.ui.screens.transactions.TransactionsViewModel
 import com.example.walley.ui.components.WalleyIcons
 import com.example.walley.ui.screens.add.AddTransactionScreen
@@ -48,10 +54,23 @@ private fun tabExit(): ExitTransition =
 
 @Composable
 fun WalleyMainApp() {
+    val context = LocalContext.current
     val navController: NavHostController = rememberNavController()
     // Dibuat di luar NavHost -> scope-nya Activity, jadi SATU instance dipakai
-    // bersama oleh tab Transaksi & Ringkasan (tidak dibuat ulang tiap pindah tab).
+    // bersama oleh semua layar (tidak dibuat ulang tiap pindah tab).
     val transactionsViewModel: TransactionsViewModel = viewModel()
+    val authViewModel: AuthViewModel = viewModel()
+    val authState by authViewModel.uiState.collectAsState()
+
+    val startDestination = remember {
+        if (authViewModel.hasCompletedOnboarding()) {
+            Screen.Transactions.route
+        } else {
+            Screen.Onboarding.route
+        }
+    }
+    var justCompletedOnboarding by remember { mutableStateOf(false) }
+
     val navBackStackEntry by navController.currentBackStackEntryAsState()
     val currentRoute = navBackStackEntry?.destination?.route
 
@@ -119,7 +138,7 @@ fun WalleyMainApp() {
     ) { innerPadding ->
         NavHost(
             navController = navController,
-            startDestination = Screen.Transactions.route,
+            startDestination = startDestination,
             modifier = Modifier.padding(innerPadding)
         ) {
             composable(
@@ -131,6 +150,7 @@ fun WalleyMainApp() {
             ) {
                 TransactionsScreen(
                     viewModel = transactionsViewModel,
+                    skipInitialPermissionDialog = justCompletedOnboarding,
                     onNavigateToAddTransaction = {
                         navController.navigate(Screen.AddTransaction.route)
                     },
@@ -209,6 +229,11 @@ fun WalleyMainApp() {
                 popExitTransition = { slideOutHorizontally(targetOffsetX = { it }, animationSpec = tween(300)) + fadeOut() }
             ) {
                 AppSourcesScreen(
+                    authState = authState,
+                    onSignInWithGoogle = { authViewModel.signInWithGoogle(context) },
+                    onSyncNow = { authViewModel.syncNow() },
+                    onSignOut = { authViewModel.signOut() },
+                    onClearAuthError = { authViewModel.clearError() },
                     onBack = { navController.popBackStack() }
                 )
             }
@@ -221,7 +246,17 @@ fun WalleyMainApp() {
                 popExitTransition = { fadeOut(animationSpec = tween(400)) }
             ) {
                 OnboardingScreen(
-                    onPermissionGrantedOrSkip = {
+                    authState = authState,
+                    onSignInWithGoogle = { onSuccess ->
+                        authViewModel.signInWithGoogle(context, onSuccess = onSuccess)
+                    },
+                    onSelectLocalMode = { onSelected ->
+                        authViewModel.selectLocalMode(onSelected = onSelected)
+                    },
+                    onClearError = { authViewModel.clearError() },
+                    onFinishOnboarding = { _ ->
+                        justCompletedOnboarding = true
+                        authViewModel.completeOnboarding()
                         navController.navigate(Screen.Transactions.route) {
                             popUpTo(Screen.Onboarding.route) { inclusive = true }
                         }

@@ -87,6 +87,8 @@ class WalleySQLiteHelper private constructor(context: Context) :
 
     private fun seedDefaultAppSources(db: SQLiteDatabase) {
         val defaultSources = listOf(
+            // Email (Pemasukan Transfer Bank via Gmail)
+            Triple("gmail", "Gmail (Transfer Bank)", "EMAIL"),
             // E-Wallets
             Triple("gopay", "GoPay", "E_WALLET"),
             Triple("dana", "DANA", "E_WALLET"),
@@ -125,6 +127,16 @@ class WalleySQLiteHelper private constructor(context: Context) :
             // Pertahankan tabel transactions & merchant_mappings, perbarui daftar app_sources
             db.execSQL("DELETE FROM app_sources")
             seedDefaultAppSources(db)
+        }
+        if (oldVersion < 3) {
+            // Tambahkan sumber Gmail tanpa mereset pengaturan sumber lain milik pengguna
+            val cv = ContentValues().apply {
+                put("packageName", "gmail")
+                put("appName", "Gmail (Transfer Bank)")
+                put("category", "EMAIL")
+                put("isEnabled", 1)
+            }
+            db.insertWithOnConflict("app_sources", null, cv, SQLiteDatabase.CONFLICT_IGNORE)
         }
     }
 
@@ -181,6 +193,79 @@ class WalleySQLiteHelper private constructor(context: Context) :
     fun deleteTransaction(id: String) {
         val db = writableDatabase
         db.delete("transactions", "id = ?", arrayOf(id))
+        refreshTransactions()
+    }
+
+    fun getAllTransactionsSnapshot(): List<TransactionEntity> {
+        val list = mutableListOf<TransactionEntity>()
+        val db = readableDatabase
+        val cursor = db.rawQuery("SELECT * FROM transactions ORDER BY timestamp DESC", null)
+        cursor.use { c ->
+            while (c.moveToNext()) {
+                list.add(
+                    TransactionEntity(
+                        id = c.getString(c.getColumnIndexOrThrow("id")),
+                        merchant = c.getString(c.getColumnIndexOrThrow("merchant")),
+                        amount = c.getDouble(c.getColumnIndexOrThrow("amount")),
+                        type = c.getString(c.getColumnIndexOrThrow("type")),
+                        categoryId = c.getString(c.getColumnIndexOrThrow("categoryId")),
+                        categoryName = c.getString(c.getColumnIndexOrThrow("categoryName")),
+                        timestamp = c.getLong(c.getColumnIndexOrThrow("timestamp")),
+                        dayGroup = c.getString(c.getColumnIndexOrThrow("dayGroup")),
+                        isAutoParsed = c.getInt(c.getColumnIndexOrThrow("isAutoParsed")) == 1,
+                        needsReview = c.getInt(c.getColumnIndexOrThrow("needsReview")) == 1,
+                        sourceAppName = c.getString(c.getColumnIndexOrThrow("sourceAppName")),
+                        rawText = c.getString(c.getColumnIndexOrThrow("rawText")),
+                        note = c.getString(c.getColumnIndexOrThrow("note"))
+                    )
+                )
+            }
+        }
+        return list
+    }
+
+    fun upsertTransactionsBatch(transactions: List<TransactionEntity>) {
+        if (transactions.isEmpty()) return
+        val db = writableDatabase
+        db.beginTransaction()
+        try {
+            transactions.forEach { tx ->
+                val cv = ContentValues().apply {
+                    put("id", tx.id)
+                    put("merchant", tx.merchant)
+                    put("amount", tx.amount)
+                    put("type", tx.type)
+                    put("categoryId", tx.categoryId)
+                    put("categoryName", tx.categoryName)
+                    put("timestamp", tx.timestamp)
+                    put("dayGroup", tx.dayGroup)
+                    put("isAutoParsed", if (tx.isAutoParsed) 1 else 0)
+                    put("needsReview", if (tx.needsReview) 1 else 0)
+                    put("sourceAppName", tx.sourceAppName)
+                    put("rawText", tx.rawText)
+                    put("note", tx.note)
+                }
+                db.insertWithOnConflict("transactions", null, cv, SQLiteDatabase.CONFLICT_REPLACE)
+            }
+            db.setTransactionSuccessful()
+        } finally {
+            db.endTransaction()
+        }
+        refreshTransactions()
+    }
+
+    fun deleteTransactionsBatch(ids: List<String>) {
+        if (ids.isEmpty()) return
+        val db = writableDatabase
+        db.beginTransaction()
+        try {
+            ids.forEach { id ->
+                db.delete("transactions", "id = ?", arrayOf(id))
+            }
+            db.setTransactionSuccessful()
+        } finally {
+            db.endTransaction()
+        }
         refreshTransactions()
     }
 
@@ -261,9 +346,48 @@ class WalleySQLiteHelper private constructor(context: Context) :
         db.insertWithOnConflict("merchant_mappings", null, cv, SQLiteDatabase.CONFLICT_REPLACE)
     }
 
+    fun getAllMerchantMappingsSnapshot(): List<MerchantMappingEntity> {
+        val list = mutableListOf<MerchantMappingEntity>()
+        val db = readableDatabase
+        val cursor = db.rawQuery("SELECT * FROM merchant_mappings", null)
+        cursor.use { c ->
+            while (c.moveToNext()) {
+                list.add(
+                    MerchantMappingEntity(
+                        merchantNameNormalized = c.getString(c.getColumnIndexOrThrow("merchantNameNormalized")),
+                        categoryId = c.getString(c.getColumnIndexOrThrow("categoryId")),
+                        categoryName = c.getString(c.getColumnIndexOrThrow("categoryName")),
+                        lastUpdated = c.getLong(c.getColumnIndexOrThrow("lastUpdated"))
+                    )
+                )
+            }
+        }
+        return list
+    }
+
+    fun upsertMerchantMappingsBatch(mappings: List<MerchantMappingEntity>) {
+        if (mappings.isEmpty()) return
+        val db = writableDatabase
+        db.beginTransaction()
+        try {
+            mappings.forEach { mapping ->
+                val cv = ContentValues().apply {
+                    put("merchantNameNormalized", mapping.merchantNameNormalized)
+                    put("categoryId", mapping.categoryId)
+                    put("categoryName", mapping.categoryName)
+                    put("lastUpdated", mapping.lastUpdated)
+                }
+                db.insertWithOnConflict("merchant_mappings", null, cv, SQLiteDatabase.CONFLICT_REPLACE)
+            }
+            db.setTransactionSuccessful()
+        } finally {
+            db.endTransaction()
+        }
+    }
+
     companion object {
         private const val DATABASE_NAME = "walley_native.db"
-        private const val DATABASE_VERSION = 2
+        private const val DATABASE_VERSION = 3
 
         @Volatile
         private var INSTANCE: WalleySQLiteHelper? = null

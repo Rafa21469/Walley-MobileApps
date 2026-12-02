@@ -8,6 +8,7 @@ import com.example.walley.data.local.entity.TransactionEntity
 import com.example.walley.data.repository.AppSourceRepository
 import com.example.walley.data.repository.TransactionRepository
 import com.example.walley.model.Category
+import com.example.walley.model.SourceCategory
 import com.example.walley.model.TransactionType
 import com.example.walley.parser.NotificationParserEngine
 import kotlinx.coroutines.CoroutineScope
@@ -42,17 +43,40 @@ class WalleyNotificationListenerService : NotificationListenerService() {
         }
 
         val extras = notification.extras ?: return
-        // Gunakan getCharSequence agar SpannableString tidak jadi null, dan prioritaskan EXTRA_BIG_TEXT
+        // Gunakan getCharSequence agar SpannableString tidak jadi null, dan gabungkan subjek + isi jika berbeda (penting untuk Gmail)
         val title = extras.getCharSequence(Notification.EXTRA_TITLE)?.toString()?.trim() ?: ""
         val bigText = extras.getCharSequence(Notification.EXTRA_BIG_TEXT)?.toString()?.trim() ?: ""
         val smallText = extras.getCharSequence(Notification.EXTRA_TEXT)?.toString()?.trim() ?: ""
-        val text = if (bigText.length >= smallText.length) bigText else smallText
+        val text = when {
+            bigText.isBlank() -> smallText
+            smallText.isBlank() -> bigText
+            bigText.contains(smallText, ignoreCase = true) -> bigText
+            else -> "$smallText\n$bigText"
+        }
 
         if (title.isBlank() && text.isBlank()) return
 
-        Log.d("WalleyService", "Notifikasi pembayaran masuk dari $packageName (${appRule.displayName}): $title | $text")
+        Log.d("WalleyService", "Notifikasi masuk dari $packageName (${appRule.displayName}): $title | $text")
 
         val parsed = NotificationParserEngine.parseNotification(packageName, title, text)
+
+        // Terapkan aturan routing sumber:
+        // - Gmail (EMAIL): HANYA catat jika ter-parse jelas sebagai INCOME transfer bank (tanpa fallback needsReview)
+        // - M_BANKING: HANYA catat pengeluaran; pemasukan dari notifikasi app bank diabaikan (diambil dari Gmail)
+        // - E_WALLET: catat pemasukan & pengeluaran yang valid
+        if (appRule.category == SourceCategory.EMAIL) {
+            if (parsed == null || !NotificationParserEngine.shouldRecordTransaction(appRule, parsed)) {
+                Log.d("WalleyService", "Mengabaikan email Gmail non-transfer masuk bank")
+                return
+            }
+        } else if (parsed != null && !NotificationParserEngine.shouldRecordTransaction(appRule, parsed)) {
+            Log.d(
+                "WalleyService",
+                "Mengabaikan transaksi ${parsed.type} dari ${appRule.displayName} (pemasukan bank hanya diambil dari Gmail)"
+            )
+            return
+        }
+
         val now = System.currentTimeMillis()
 
         // Deduplikasi berbasis isi notifikasi dalam jendela 10 detik (tidak memblokir permanen)
@@ -71,9 +95,10 @@ class WalleyNotificationListenerService : NotificationListenerService() {
             recentNotifications.entries.removeIf { now - it.value > DEDUP_WINDOW_MS * 6 }
         }
 
-        // Jika tidak ter-parse dan bukan indikasi transaksi (misal promo/chat), jangan simpan
-        if (parsed == null && !looksLikeTransaction("$title $text")) {
-            Log.d("WalleyService", "Mengabaikan notifikasi non-transaksi dari $packageName")
+        // Jika tidak ter-parse: hanya simpan needsReview jika benar-benar terlihat seperti pengeluaran nyata
+        // (JANGAN pernah menyimpan notif random yang tidak ter-parse sebagai INCOME)
+        if (parsed == null && !looksLikeUnparsedExpense("$title $text")) {
+            Log.d("WalleyService", "Mengabaikan notifikasi non-transaksi / acak dari $packageName")
             return
         }
 
@@ -103,32 +128,20 @@ class WalleyNotificationListenerService : NotificationListenerService() {
                         dayGroup = "Hari ini",
                         isAutoParsed = true,
                         needsReview = false,
-                        sourceAppName = appRule.displayName,
+                        sourceAppName = parsed.sourceLabelOverride ?: appRule.displayName,
                         rawText = "$title: $text"
                     )
                     repo.insertTransaction(entity)
                     sourceRepo.updateLastReadTime(appRule.id, now)
                     Log.d("WalleyService", "Transaksi otomatis berhasil dicatat: ${parsed.type} ${parsed.merchant} - ${parsed.amount}")
                 } else {
-                    val lower = "$title $text".lowercase()
-                    val guessedIncome = lower.contains("terima") ||
-                        lower.contains("menerima") ||
-                        lower.contains("diterima") ||
-                        lower.contains("masuk") ||
-                        lower.contains("bertambah") ||
-                        lower.contains("kredit") ||
-                        lower.contains("mutasi cr") ||
-                        lower.contains("top up")
-                    val guessedType = if (guessedIncome) TransactionType.INCOME else TransactionType.EXPENSE
-                    val guessedCategory = if (guessedIncome) "Pemasukan" else "Lainnya"
-
                     val entity = TransactionEntity(
                         id = UUID.randomUUID().toString(),
                         merchant = title.ifBlank { "Transaksi ${appRule.displayName}" },
                         amount = 0.0,
-                        type = guessedType.name,
-                        categoryId = resolveCategoryId(guessedCategory),
-                        categoryName = guessedCategory,
+                        type = TransactionType.EXPENSE.name,
+                        categoryId = resolveCategoryId("Lainnya"),
+                        categoryName = "Lainnya",
                         timestamp = now,
                         dayGroup = "Hari ini",
                         isAutoParsed = true,
@@ -138,7 +151,7 @@ class WalleyNotificationListenerService : NotificationListenerService() {
                     )
                     repo.insertTransaction(entity)
                     sourceRepo.updateLastReadTime(appRule.id, now)
-                    Log.d("WalleyService", "Notifikasi tidak berhasil diparse penuh, ditandai Perlu Ditinjau")
+                    Log.d("WalleyService", "Notifikasi pengeluaran tidak berhasil diparse penuh, ditandai Perlu Ditinjau")
                 }
             } catch (e: Throwable) {
                 Log.e("WalleyService", "Error saving transaction to DB: ${e.message}")
@@ -146,21 +159,39 @@ class WalleyNotificationListenerService : NotificationListenerService() {
         }
     }
 
-    private fun looksLikeTransaction(fullText: String): Boolean {
-        val lower = fullText.lowercase()
-        if (lower.contains("otp") || lower.contains("kode verifikasi")) return false
-        return lower.contains("rp") ||
-            lower.contains("idr") ||
-            lower.contains("transfer") ||
-            lower.contains("pembayaran") ||
-            lower.contains("bayar") ||
-            lower.contains("qris") ||
-            lower.contains("saldo masuk") ||
+    private fun looksLikeUnparsedExpense(fullText: String): Boolean {
+        val lower = fullText.lowercase().replace("terima kasih", "")
+        if (lower.contains("otp") ||
+            lower.contains("kode verifikasi") ||
+            lower.contains("promo") ||
+            lower.contains("diskon") ||
+            lower.contains("cashback") ||
+            lower.contains("voucher")
+        ) {
+            return false
+        }
+        // Jangan tangkap indikasi pemasukan sebagai fallback random
+        if (lower.contains("saldo masuk") ||
+            lower.contains("dana masuk") ||
+            lower.contains("uang masuk") ||
+            lower.contains("transfer masuk") ||
             lower.contains("menerima") ||
             lower.contains("diterima") ||
+            lower.contains("bertambah") ||
+            lower.contains("mutasi cr") ||
+            lower.contains("kredit")
+        ) {
+            return false
+        }
+        val hasCurrency = lower.contains("rp") || lower.contains("idr")
+        val hasExpenseWord = lower.contains("pembayaran") ||
+            lower.contains("membayar") ||
+            lower.contains("qris") ||
             lower.contains("terdebit") ||
-            lower.contains("mutasi") ||
-            lower.contains("top up")
+            lower.contains("mutasi db") ||
+            lower.contains("tarik tunai") ||
+            lower.contains("pembelian")
+        return hasCurrency && hasExpenseWord
     }
 
     private fun resolveCategoryId(categoryName: String): String {

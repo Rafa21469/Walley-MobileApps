@@ -8,7 +8,8 @@ data class ParsedTransaction(
     val amount: Double,
     val type: TransactionType,
     val suggestedCategoryName: String = "Lainnya",
-    val success: Boolean = true
+    val success: Boolean = true,
+    val sourceLabelOverride: String? = null
 )
 
 interface AppNotificationParser {
@@ -21,8 +22,15 @@ internal fun parseIndonesianAmount(raw: String?): Double {
     val trimmed = raw?.trim()?.trimEnd('.', ',') ?: return 0.0
     if (trimmed.isEmpty()) return 0.0
     val normalized = when {
-        trimmed.contains(",") && trimmed.contains(".") ->
-            trimmed.replace(".", "").replace(",", ".")
+        trimmed.contains(",") && trimmed.contains(".") -> {
+            if (trimmed.lastIndexOf('.') > trimmed.lastIndexOf(',')) {
+                // Format Inggris/internasional: 1,500,000.00
+                trimmed.replace(",", "")
+            } else {
+                // Format Indonesia: 1.500.000,00
+                trimmed.replace(".", "").replace(",", ".")
+            }
+        }
         trimmed.contains(",") -> {
             val parts = trimmed.split(",")
             if (parts.size == 2 && parts[1].length <= 2) trimmed.replace(",", ".")

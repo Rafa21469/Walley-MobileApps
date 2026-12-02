@@ -41,6 +41,7 @@ fun formatRupiah(amount: Double): String {
 @Composable
 fun TransactionsScreen(
     viewModel: TransactionsViewModel = viewModel(),
+    skipInitialPermissionDialog: Boolean = false,
     onNavigateToAddTransaction: () -> Unit,
     onNavigateToReviewTransaction: (String) -> Unit,
     onNavigateToAppSources: () -> Unit
@@ -49,7 +50,7 @@ fun TransactionsScreen(
     var showPermissionDialog by remember { mutableStateOf(false) }
 
     LaunchedEffect(Unit) {
-        if (!NotificationPermissionHelper.isNotificationAccessGranted(context)) {
+        if (!skipInitialPermissionDialog && !NotificationPermissionHelper.isNotificationAccessGranted(context)) {
             showPermissionDialog = true
         }
     }
@@ -103,7 +104,12 @@ fun TransactionsScreen(
                 shape = CircleShape,
                 modifier = Modifier.size(56.dp)
             ) {
-                Text("+", fontSize = 32.sp, fontWeight = FontWeight.Normal)
+                Icon(
+                    painter = painterResource(R.drawable.ic_plus),
+                    contentDescription = "Tambah Transaksi",
+                    tint = TextDarkPrimary,
+                    modifier = Modifier.size(26.dp)
+                )
             }
         }
     ) { paddingValues ->
@@ -132,13 +138,14 @@ fun TransactionsScreen(
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
-                            Text(
-                                "<",
-                                color = Color.White,
-                                fontSize = 16.sp,
+                            Icon(
+                                imageVector = WalleyIcons.ChevronLeft,
+                                contentDescription = "Bulan sebelumnya",
+                                tint = Color.White,
                                 modifier = Modifier
+                                    .size(22.dp)
                                     .clickable { monthOffset -= 1 }
-                                    .padding(horizontal = 4.dp, vertical = 2.dp)
+                                    .padding(2.dp)
                             )
                             Spacer(modifier = Modifier.width(8.dp))
                             Text(
@@ -148,13 +155,14 @@ fun TransactionsScreen(
                                 fontWeight = FontWeight.Bold
                             )
                             Spacer(modifier = Modifier.width(8.dp))
-                            Text(
-                                ">",
-                                color = Color.White,
-                                fontSize = 16.sp,
+                            Icon(
+                                imageVector = WalleyIcons.ChevronRight,
+                                contentDescription = "Bulan berikutnya",
+                                tint = Color.White,
                                 modifier = Modifier
+                                    .size(22.dp)
                                     .clickable { monthOffset += 1 }
-                                    .padding(horizontal = 4.dp, vertical = 2.dp)
+                                    .padding(2.dp)
                             )
                         }
 
@@ -272,7 +280,12 @@ fun TransactionsScreen(
                                 fontWeight = FontWeight.Bold
                             )
                         }
-                        Text(">", color = TextDarkSecondary, fontSize = 14.sp)
+                        Icon(
+                            imageVector = WalleyIcons.ChevronRight,
+                            contentDescription = "Tinjau transaksi",
+                            tint = TextDarkSecondary,
+                            modifier = Modifier.size(18.dp)
+                        )
                     }
                 }
                 Spacer(modifier = Modifier.height(12.dp))

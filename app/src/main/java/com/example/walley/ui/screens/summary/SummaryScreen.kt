@@ -23,6 +23,7 @@ import androidx.compose.ui.unit.sp
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.example.walley.R
 import com.example.walley.model.TransactionType
+import com.example.walley.ui.components.WalleyIcons
 import com.example.walley.ui.screens.transactions.TransactionsViewModel
 import com.example.walley.ui.screens.transactions.formatRupiah
 import com.example.walley.ui.theme.*
@@ -90,7 +91,14 @@ fun SummaryScreen(
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             Row(verticalAlignment = Alignment.CenterVertically) {
-                                Text("<", color = Color.White, fontSize = 16.sp, modifier = Modifier.clickable { })
+                                Icon(
+                                    imageVector = WalleyIcons.ChevronLeft,
+                                    contentDescription = "Bulan sebelumnya",
+                                    tint = Color.White,
+                                    modifier = Modifier
+                                        .size(20.dp)
+                                        .clickable { }
+                                )
                                 Spacer(modifier = Modifier.width(12.dp))
                                 Text(
                                     text = "Bulan Ini",
@@ -99,7 +107,14 @@ fun SummaryScreen(
                                     fontWeight = FontWeight.Bold
                                 )
                                 Spacer(modifier = Modifier.width(12.dp))
-                                Text(">", color = Color.White, fontSize = 16.sp, modifier = Modifier.clickable { })
+                                Icon(
+                                    imageVector = WalleyIcons.ChevronRight,
+                                    contentDescription = "Bulan berikutnya",
+                                    tint = Color.White,
+                                    modifier = Modifier
+                                        .size(20.dp)
+                                        .clickable { }
+                                )
                             }
                         }
 
@@ -218,8 +233,8 @@ fun SummaryScreen(
                             val pct = (spent / limit).toFloat()
                             val isWarning = pct >= 0.8f
                             val statusStr = when {
-                                pct >= 1f -> "⚠️ ${(pct * 100).toInt()}% • Melebihi batas"
-                                isWarning -> "⚠️ ${(pct * 100).toInt()}% • Hampir habis"
+                                pct >= 1f -> "${(pct * 100).toInt()}% • Melebihi batas"
+                                isWarning -> "${(pct * 100).toInt()}% • Hampir habis"
                                 else -> "Sisa ${formatRupiah(limit - spent)}"
                             }
 
@@ -254,16 +269,12 @@ fun CategoryProgressRow(
             verticalAlignment = Alignment.CenterVertically
         ) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                if (iconResId != null) {
-                    Icon(
-                        painter = painterResource(iconResId),
-                        contentDescription = title,
-                        modifier = Modifier.size(16.dp),
-                        tint = WalleyCyan
-                    )
-                } else {
-                    Text("...", fontSize = 15.sp, color = WalleyCyan)
-                }
+                Icon(
+                    painter = painterResource(iconResId ?: R.drawable.ic_more_horizontal),
+                    contentDescription = title,
+                    modifier = Modifier.size(16.dp),
+                    tint = WalleyCyan
+                )
                 Spacer(modifier = Modifier.width(8.dp))
                 Text(title, color = TextDarkPrimary, fontSize = 14.sp, fontWeight = FontWeight.Bold)
             }
@@ -304,12 +315,23 @@ fun BudgetLimitRow(
             verticalAlignment = Alignment.CenterVertically
         ) {
             Text(title, color = TextDarkPrimary, fontSize = 15.sp, fontWeight = FontWeight.Bold)
-            Text(
-                statusStr,
-                color = if (isWarning) TextDarkPrimary else TextDarkMuted,
-                fontSize = 12.sp,
-                fontWeight = if (isWarning) FontWeight.Bold else FontWeight.Normal
-            )
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                if (isWarning) {
+                    Icon(
+                        painter = painterResource(R.drawable.ic_alert_triangle),
+                        contentDescription = "Peringatan batas anggaran",
+                        tint = BadgeReviewText,
+                        modifier = Modifier.size(14.dp)
+                    )
+                    Spacer(modifier = Modifier.width(4.dp))
+                }
+                Text(
+                    statusStr,
+                    color = if (isWarning) TextDarkPrimary else TextDarkMuted,
+                    fontSize = 12.sp,
+                    fontWeight = if (isWarning) FontWeight.Bold else FontWeight.Normal
+                )
+            }
         }
 
         Spacer(modifier = Modifier.height(4.dp))

@@ -2,7 +2,8 @@ package com.example.walley.model
 
 enum class SourceCategory {
     E_WALLET,
-    M_BANKING
+    M_BANKING,
+    EMAIL
 }
 
 data class AppSource(

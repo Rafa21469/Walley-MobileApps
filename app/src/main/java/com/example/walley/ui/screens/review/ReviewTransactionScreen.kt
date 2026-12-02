@@ -72,7 +72,12 @@ fun ReviewTransactionScreen(
                 title = { Text("Tinjau transaksi", color = TextDarkPrimary, fontSize = 20.sp, fontWeight = FontWeight.Bold) },
                 navigationIcon = {
                     IconButton(onClick = onBack) {
-                        Text("✕", color = TextDarkPrimary, fontSize = 20.sp, fontWeight = FontWeight.Bold)
+                        Icon(
+                            painter = painterResource(R.drawable.ic_close),
+                            contentDescription = "Tutup",
+                            tint = TextDarkPrimary,
+                            modifier = Modifier.size(22.dp)
+                        )
                     }
                 },
                 colors = TopAppBarDefaults.topAppBarColors(containerColor = WalleyLightBackground)

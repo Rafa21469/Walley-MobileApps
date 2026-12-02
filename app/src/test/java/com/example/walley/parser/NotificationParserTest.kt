@@ -313,5 +313,175 @@ class NotificationParserTest {
         assertTrue(NotificationParserEngine.isSupportedPaymentApp("id.bni.wondr"))
         assertTrue(NotificationParserEngine.isSupportedPaymentApp("src.com.bni"))
         assertTrue(NotificationParserEngine.isSupportedPaymentApp("id.co.cimbniaga.mobile.android"))
+        assertTrue(NotificationParserEngine.isSupportedPaymentApp("com.google.android.gm"))
+        assertFalse(NotificationParserEngine.isSupportedPaymentApp("com.example.gm"))
+    }
+
+    // ===== Gmail: Transfer Masuk Bank Mandiri & Bank Lain =====
+    @Test
+    fun testGmailMandiriIncomingTransfers() {
+        // 1. Format kalimat natural Mandiri / Livin'
+        val m1 = NotificationParserEngine.parseNotification(
+            "com.google.android.gm",
+            "Bank Mandiri",
+            "Notifikasi Transaksi Dana Masuk\nYth. Nasabah, Anda telah menerima transfer dana sebesar Rp500.000,00 dari BUDI SANTOSO ke rekening Mandiri Anda pada 02/12/2026. Terima kasih telah menggunakan Bank Mandiri."
+        )
+        assertNotNull(m1)
+        assertEquals(500000.0, m1!!.amount, 0.01)
+        assertEquals(TransactionType.INCOME, m1.type)
+        assertEquals("Transfer dari BUDI SANTOSO", m1.merchant)
+        assertEquals("Pemasukan", m1.suggestedCategoryName)
+        assertEquals("Gmail • Bank Mandiri", m1.sourceLabelOverride)
+
+        // 2. Format terstruktur (key-value) BI-FAST Livin' by Mandiri
+        val m2 = NotificationParserEngine.parseNotification(
+            "com.google.android.gm",
+            "Livin' by Mandiri",
+            "Transfer Masuk BI-FAST\nPengirim: SITI RAHMA\nNominal: Rp 1.250.000,00\nTujuan: Rekening Mandiri ****1234"
+        )
+        assertNotNull(m2)
+        assertEquals(1250000.0, m2!!.amount, 0.01)
+        assertEquals(TransactionType.INCOME, m2.type)
+        assertEquals("Transfer dari SITI RAHMA", m2.merchant)
+        assertEquals("Gmail • Bank Mandiri", m2.sourceLabelOverride)
+
+        // 3. Format Bahasa Inggris / Mandiri Cash Management dengan koma ribuan (IDR 2,500,000.00)
+        val m3 = NotificationParserEngine.parseNotification(
+            "com.google.android.gm",
+            "Mandiri Cash Management",
+            "Credit Notification\nTransaction Type: Credit\nFrom Account: 123000456789 - PT MAKMUR JAYA\nAmount: IDR 2,500,000.00"
+        )
+        assertNotNull(m3)
+        assertEquals(2500000.0, m3!!.amount, 0.01)
+        assertEquals(TransactionType.INCOME, m3.type)
+        assertEquals("Transfer dari PT MAKMUR JAYA", m3.merchant)
+        assertEquals("Gmail • Bank Mandiri", m3.sourceLabelOverride)
+    }
+
+    @Test
+    fun testGmailOtherBanksIncomingTransfers() {
+        val bca = NotificationParserEngine.parseNotification(
+            "com.google.android.gm",
+            "BCA",
+            "Notifikasi Transaksi Kredit\nDana masuk Rp750.000,00 ke rekening BCA Anda dari RAKA PRATAMA."
+        )
+        assertNotNull(bca)
+        assertEquals(750000.0, bca!!.amount, 0.01)
+        assertEquals(TransactionType.INCOME, bca.type)
+        assertEquals("Transfer dari RAKA PRATAMA", bca.merchant)
+        assertEquals("Gmail • BCA", bca.sourceLabelOverride)
+
+        val bni = NotificationParserEngine.parseNotification(
+            "com.google.android.gm",
+            "BNI",
+            "Transfer Masuk\nRekening Anda bertambah Rp300.000 oleh DEWI LESTARI melalui BI-FAST."
+        )
+        assertNotNull(bni)
+        assertEquals(300000.0, bni!!.amount, 0.01)
+        assertEquals(TransactionType.INCOME, bni.type)
+        assertEquals("Transfer dari DEWI LESTARI", bni.merchant)
+        assertEquals("Gmail • BNI", bni.sourceLabelOverride)
+
+        val jago = NotificationParserEngine.parseNotification(
+            "com.google.android.gm",
+            "Bank Jago",
+            "Uang masuk ke Kantong Utama\nKamu menerima transfer Rp 200.000 dari Dinda"
+        )
+        assertNotNull(jago)
+        assertEquals(200000.0, jago!!.amount, 0.01)
+        assertEquals(TransactionType.INCOME, jago.type)
+        assertEquals("Transfer dari Dinda", jago.merchant)
+        assertEquals("Gmail • Bank Jago", jago.sourceLabelOverride)
+    }
+
+    @Test
+    fun testGmailRejectsOutgoingPromoPersonalAndNoiseEmails() {
+        // 1. Bukti transfer KELUAR Mandiri (ada "Terima kasih" — tidak boleh salah dianggap pemasukan!)
+        assertNull(
+            NotificationParserEngine.parseNotification(
+                "com.google.android.gm",
+                "Livin' by Mandiri",
+                "Bukti Transaksi Transfer\nTransfer sebesar Rp200.000 ke BUDI SANTOSO berhasil. Terima kasih telah menggunakan Livin' by Mandiri."
+            )
+        )
+
+        // 2. Pembayaran QRIS / Debit Mandiri
+        assertNull(
+            NotificationParserEngine.parseNotification(
+                "com.google.android.gm",
+                "Bank Mandiri",
+                "Notifikasi Transaksi Debit\nPembayaran QRIS sebesar Rp45.000 di KOPI KENANGAN berhasil."
+            )
+        )
+
+        // 3. E-Statement / Rekening Koran Mandiri
+        assertNull(
+            NotificationParserEngine.parseNotification(
+                "com.google.android.gm",
+                "Bank Mandiri",
+                "e-Statement Tabungan Mandiri Bulan November\nLaporan transaksi bulanan Anda sudah tersedia. Dana masuk Rp5.000.000."
+            )
+        )
+
+        // 4. Promo / Cashback / Bunga Tabungan
+        assertNull(
+            NotificationParserEngine.parseNotification(
+                "com.google.android.gm",
+                "Bank Mandiri",
+                "Promo Cashback Rp50.000 untuk pengguna Livin' by Mandiri! Terima transfer makin hemat."
+            )
+        )
+        assertNull(
+            NotificationParserEngine.parseNotification(
+                "com.google.android.gm",
+                "Bank Mandiri",
+                "Bunga Tabungan Rp12.500 telah dikreditkan ke rekening Anda."
+            )
+        )
+
+        // 5. Email pribadi / bukan bank
+        assertNull(
+            NotificationParserEngine.parseNotification(
+                "com.google.android.gm",
+                "Budi Santoso",
+                "Tolong transfer Rp500.000 ke rekening Bank Mandiri aku ya"
+            )
+        )
+        assertNull(
+            NotificationParserEngine.parseNotification(
+                "com.google.android.gm",
+                "Bank Mandiri",
+                "Fwd: Transfer masuk Rp500.000 dari Andi"
+            )
+        )
+        assertNull(
+            NotificationParserEngine.parseNotification(
+                "com.google.android.gm",
+                "Tokopedia",
+                "Pengembalian dana sebesar Rp100.000 telah diterima."
+            )
+        )
+    }
+
+    @Test
+    fun testSourceRoutingRules() {
+        val gmailRule = NotificationParserEngine.findAppRule("com.google.android.gm")!!
+        val mandiriRule = NotificationParserEngine.findAppRule("id.bmri.livin")!!
+        val gopayRule = NotificationParserEngine.findAppRule("com.gojek.gopay")!!
+
+        val sampleIncome = ParsedTransaction("Transfer dari Budi", 100000.0, TransactionType.INCOME, "Pemasukan")
+        val sampleExpense = ParsedTransaction("Kopi Kenangan", 25000.0, TransactionType.EXPENSE, "Makan & Minum")
+
+        // Gmail: HANYA INCOME
+        assertTrue(NotificationParserEngine.shouldRecordTransaction(gmailRule, sampleIncome))
+        assertFalse(NotificationParserEngine.shouldRecordTransaction(gmailRule, sampleExpense))
+
+        // M-Banking (Mandiri): HANYA EXPENSE (pemasukan bank harus lewat Gmail)
+        assertFalse(NotificationParserEngine.shouldRecordTransaction(mandiriRule, sampleIncome))
+        assertTrue(NotificationParserEngine.shouldRecordTransaction(mandiriRule, sampleExpense))
+
+        // E-Wallet (GoPay): INCOME & EXPENSE tetap dicatat
+        assertTrue(NotificationParserEngine.shouldRecordTransaction(gopayRule, sampleIncome))
+        assertTrue(NotificationParserEngine.shouldRecordTransaction(gopayRule, sampleExpense))
     }
 }

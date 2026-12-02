@@ -3,10 +3,13 @@ package com.example.walley.ui.screens.sources
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Email
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -23,6 +26,9 @@ import com.example.walley.R
 import com.example.walley.data.repository.AppSourceRepository
 import com.example.walley.model.AppSource
 import com.example.walley.model.SourceCategory
+import com.example.walley.model.StorageMode
+import com.example.walley.model.SyncState
+import com.example.walley.ui.auth.AuthUiState
 import com.example.walley.ui.components.WalleyIcons
 import com.example.walley.ui.theme.*
 import kotlinx.coroutines.launch
@@ -33,6 +39,11 @@ import java.util.Locale
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun AppSourcesScreen(
+    authState: AuthUiState = AuthUiState(),
+    onSignInWithGoogle: () -> Unit = {},
+    onSyncNow: () -> Unit = {},
+    onSignOut: () -> Unit = {},
+    onClearAuthError: () -> Unit = {},
     onBack: () -> Unit
 ) {
     val context = LocalContext.current
@@ -46,10 +57,15 @@ fun AppSourcesScreen(
     val entities by repository.allAppSources.collectAsState()
     val sources = remember(entities) {
         entities.map { entity ->
+            val category = when (entity.category) {
+                "EMAIL" -> SourceCategory.EMAIL
+                "E_WALLET" -> SourceCategory.E_WALLET
+                else -> SourceCategory.M_BANKING
+            }
             AppSource(
                 packageName = entity.packageName,
                 appName = entity.appName,
-                category = if (entity.category == "E_WALLET") SourceCategory.E_WALLET else SourceCategory.M_BANKING,
+                category = category,
                 isEnabled = entity.isEnabled,
                 lastReadNotificationTime = entity.lastReadNotificationTime?.let { ts ->
                     SimpleDateFormat("dd MMM, HH.mm", Locale("id", "ID")).format(Date(ts))
@@ -58,6 +74,7 @@ fun AppSourcesScreen(
         }
     }
 
+    val emailSources = sources.filter { it.category == SourceCategory.EMAIL }
     val eWallets = sources.filter { it.category == SourceCategory.E_WALLET }
     val mBankings = sources.filter { it.category == SourceCategory.M_BANKING }
     val selectedCount = sources.count { it.isEnabled }
@@ -66,7 +83,7 @@ fun AppSourcesScreen(
         topBar = {
             TopAppBar(
                 title = {
-                    Text("Sumber transaksi", color = TextDarkPrimary, fontSize = 20.sp, fontWeight = FontWeight.Bold)
+                    Text("Pengaturan & Sumber", color = TextDarkPrimary, fontSize = 20.sp, fontWeight = FontWeight.Bold)
                 },
                 navigationIcon = {
                     IconButton(onClick = onBack) {
@@ -102,10 +119,70 @@ fun AppSourcesScreen(
         ) {
             item {
                 Text(
-                    text = "Pilih e-wallet dan mobile banking yang notifikasinya boleh dicatat otomatis oleh Walley.",
+                    text = "Akun & Sinkronisasi",
+                    color = TextDarkSecondary,
+                    fontSize = 13.sp,
+                    fontWeight = FontWeight.SemiBold
+                )
+            }
+
+            item {
+                AccountSyncCard(
+                    authState = authState,
+                    onSignInWithGoogle = onSignInWithGoogle,
+                    onSyncNow = onSyncNow,
+                    onSignOut = onSignOut,
+                    onClearError = onClearAuthError
+                )
+            }
+
+            item {
+                Text(
+                    text = "Pemasukan transfer bank (Mandiri & bank lain) dibaca dari notifikasi Gmail. E-wallet mencatat pemasukan & pengeluaran, sedangkan m-banking hanya mencatat pengeluaran.",
                     color = TextDarkSecondary,
                     fontSize = 14.sp
                 )
+            }
+
+            // Email Section (Gmail Transfer Bank)
+            if (emailSources.isNotEmpty()) {
+                item {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text("Email (Pemasukan Transfer Bank)", color = TextDarkSecondary, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                        Text("$selectedCount sumber aktif", color = TextDarkMuted, fontSize = 12.sp)
+                    }
+                }
+
+                item {
+                    Card(
+                        colors = CardDefaults.cardColors(containerColor = WalleyCardWhite),
+                        shape = RoundedCornerShape(16.dp),
+                        modifier = Modifier.fillMaxWidth().border(1.dp, WalleyCardBorder, RoundedCornerShape(16.dp))
+                    ) {
+                        Column(modifier = Modifier.fillMaxWidth()) {
+                            emailSources.forEachIndexed { index, app ->
+                                AppSourceItemRow(
+                                    appSource = app,
+                                    subtitleOverride = if (app.isEnabled && app.lastReadNotificationTime == null) {
+                                        "Hanya transfer masuk bank (Mandiri & lainnya)"
+                                    } else null,
+                                    onToggle = { isEnabled ->
+                                        scope.launch {
+                                            repository.updateSourceStatus(app.packageName, isEnabled)
+                                        }
+                                    }
+                                )
+                                if (index < emailSources.size - 1) {
+                                    HorizontalDivider(color = WalleyCardBorder, thickness = 1.dp)
+                                }
+                            }
+                        }
+                    }
+                }
             }
 
             // E-Wallet Section
@@ -115,8 +192,10 @@ fun AppSourcesScreen(
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Text("E-wallet", color = TextDarkSecondary, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
-                    Text("$selectedCount aplikasi aktif", color = TextDarkMuted, fontSize = 12.sp)
+                    Text("E-wallet (Pemasukan & Pengeluaran)", color = TextDarkSecondary, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                    if (emailSources.isEmpty()) {
+                        Text("$selectedCount sumber aktif", color = TextDarkMuted, fontSize = 12.sp)
+                    }
                 }
             }
 
@@ -146,7 +225,7 @@ fun AppSourcesScreen(
 
             // Mobile Banking Section
             item {
-                Text("Mobile banking & bank digital", color = TextDarkSecondary, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                Text("Mobile banking & bank digital (Pengeluaran)", color = TextDarkSecondary, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
             }
 
             item {
@@ -176,7 +255,7 @@ fun AppSourcesScreen(
             item {
                 Row(verticalAlignment = Alignment.Top, modifier = Modifier.padding(vertical = 8.dp)) {
                     Text(
-                        "Notifikasi dari aplikasi lain (seperti chat, promo murni, dan kode OTP) tidak pernah dicatat.",
+                        "Email pribadi, promo, e-statement, kode OTP, dan notifikasi acak dari aplikasi tidak pernah dicatat.",
                         color = TextDarkMuted,
                         fontSize = 12.sp,
                         lineHeight = 18.sp
@@ -194,6 +273,7 @@ fun AppSourcesScreen(
 @Composable
 fun AppSourceItemRow(
     appSource: AppSource,
+    subtitleOverride: String? = null,
     onToggle: (Boolean) -> Unit
 ) {
     Row(
@@ -219,6 +299,21 @@ fun AppSourceItemRow(
                         .size(40.dp)
                         .clip(CircleShape)
                 )
+            } else if (appSource.category == SourceCategory.EMAIL) {
+                Surface(
+                    shape = CircleShape,
+                    color = Color(0xFFFEE2E2),
+                    modifier = Modifier.size(40.dp)
+                ) {
+                    Box(contentAlignment = Alignment.Center) {
+                        Icon(
+                            imageVector = Icons.Rounded.Email,
+                            contentDescription = appSource.appName,
+                            tint = Color(0xFFDC2626),
+                            modifier = Modifier.size(20.dp)
+                        )
+                    }
+                }
             } else {
                 Surface(
                     shape = CircleShape,
@@ -242,7 +337,7 @@ fun AppSourceItemRow(
                 Text(appSource.appName, color = TextDarkPrimary, fontSize = 15.sp, fontWeight = FontWeight.Bold)
                 Spacer(modifier = Modifier.height(2.dp))
                 Text(
-                    text = if (appSource.isEnabled) {
+                    text = subtitleOverride ?: if (appSource.isEnabled) {
                         if (appSource.lastReadNotificationTime != null) {
                             "Terakhir terbaca ${appSource.lastReadNotificationTime}"
                         } else {
@@ -267,6 +362,277 @@ fun AppSourceItemRow(
                 uncheckedTrackColor = Color(0xFFCBD5E1)
             )
         )
+    }
+}
+
+@Composable
+private fun AccountSyncCard(
+    authState: AuthUiState,
+    onSignInWithGoogle: () -> Unit,
+    onSyncNow: () -> Unit,
+    onSignOut: () -> Unit,
+    onClearError: () -> Unit
+) {
+    val isGoogleConnected = authState.storageMode == StorageMode.GOOGLE_CLOUD && authState.user != null
+
+    Card(
+        colors = CardDefaults.cardColors(containerColor = WalleyCardWhite),
+        shape = RoundedCornerShape(16.dp),
+        modifier = Modifier
+            .fillMaxWidth()
+            .border(1.dp, WalleyCardBorder, RoundedCornerShape(16.dp))
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            if (isGoogleConnected) {
+                val user = authState.user!!
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Surface(
+                        shape = CircleShape,
+                        color = Color(0xFFF0FAFC),
+                        modifier = Modifier.size(42.dp)
+                    ) {
+                        Box(contentAlignment = Alignment.Center) {
+                            Image(
+                                painter = painterResource(id = R.drawable.ic_google),
+                                contentDescription = "Akun Google",
+                                modifier = Modifier.size(20.dp)
+                            )
+                        }
+                    }
+                    Spacer(modifier = Modifier.width(12.dp))
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = user.displayName ?: "Akun Google",
+                            color = TextDarkPrimary,
+                            fontSize = 15.sp,
+                            fontWeight = FontWeight.Bold
+                        )
+                        if (!user.email.isNullOrBlank()) {
+                            Text(
+                                text = user.email,
+                                color = TextDarkSecondary,
+                                fontSize = 12.sp
+                            )
+                        }
+                    }
+                    Box(
+                        modifier = Modifier
+                            .background(BadgeAutoBg, RoundedCornerShape(8.dp))
+                            .padding(horizontal = 8.dp, vertical = 3.dp)
+                    ) {
+                        Text(
+                            text = "cloud aktif",
+                            color = BadgeAutoText,
+                            fontSize = 10.sp,
+                            fontWeight = FontWeight.Bold
+                        )
+                    }
+                }
+
+                // Sync status row
+                val syncStatusText = when (val s = authState.syncState) {
+                    is SyncState.Syncing -> "Menyinkronkan riwayat transaksi..."
+                    is SyncState.Synced -> {
+                        val formatted = SimpleDateFormat("dd MMM, HH.mm", Locale("id", "ID")).format(Date(s.lastSyncTimestamp))
+                        "Terakhir sinkronisasi: $formatted"
+                    }
+                    is SyncState.Error -> s.message
+                    else -> "Siap menyinkronkan antar perangkat"
+                }
+
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Icon(
+                        painter = painterResource(
+                            id = if (authState.syncState is SyncState.Error) {
+                                R.drawable.ic_alert_triangle
+                            } else {
+                                R.drawable.ic_check_circle
+                            }
+                        ),
+                        contentDescription = null,
+                        tint = if (authState.syncState is SyncState.Error) BadgeReviewText else WalleyCyan,
+                        modifier = Modifier.size(16.dp)
+                    )
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Text(
+                        text = syncStatusText,
+                        color = TextDarkSecondary,
+                        fontSize = 12.sp
+                    )
+                }
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    OutlinedButton(
+                        onClick = onSyncNow,
+                        enabled = authState.syncState !is SyncState.Syncing,
+                        shape = RoundedCornerShape(10.dp),
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        Icon(
+                            painter = painterResource(id = R.drawable.ic_refresh),
+                            contentDescription = null,
+                            tint = WalleyDarkNavy,
+                            modifier = Modifier.size(16.dp)
+                        )
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text(
+                            text = "Sinkronkan",
+                            color = WalleyDarkNavy,
+                            fontSize = 13.sp,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                    }
+
+                    OutlinedButton(
+                        onClick = onSignOut,
+                        shape = RoundedCornerShape(10.dp),
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        Icon(
+                            painter = painterResource(id = R.drawable.ic_logout),
+                            contentDescription = null,
+                            tint = ExpenseRed,
+                            modifier = Modifier.size(16.dp)
+                        )
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text(
+                            text = "Keluar",
+                            color = ExpenseRed,
+                            fontSize = 13.sp,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                    }
+                }
+            } else {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Surface(
+                        shape = CircleShape,
+                        color = Color(0xFFF1F5F9),
+                        modifier = Modifier.size(42.dp)
+                    ) {
+                        Box(contentAlignment = Alignment.Center) {
+                            Icon(
+                                painter = painterResource(id = R.drawable.ic_smartphone),
+                                contentDescription = "Mode Lokal",
+                                tint = TextDarkSecondary,
+                                modifier = Modifier.size(20.dp)
+                            )
+                        }
+                    }
+                    Spacer(modifier = Modifier.width(12.dp))
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = "Mode Lokal (Tanpa Login)",
+                            color = TextDarkPrimary,
+                            fontSize = 15.sp,
+                            fontWeight = FontWeight.Bold
+                        )
+                        Spacer(modifier = Modifier.height(2.dp))
+                        Text(
+                            text = "Hubungkan Google agar riwayat transaksimu aman dan ikut pindah saat ganti HP.",
+                            color = TextDarkSecondary,
+                            fontSize = 12.sp,
+                            lineHeight = 17.sp
+                        )
+                    }
+                }
+
+                if (!authState.errorMessage.isNullOrBlank()) {
+                    Card(
+                        colors = CardDefaults.cardColors(containerColor = BadgeReviewBg),
+                        shape = RoundedCornerShape(10.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .border(1.dp, Color(0xFFFDE68A), RoundedCornerShape(10.dp))
+                    ) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(10.dp),
+                            verticalAlignment = Alignment.Top
+                        ) {
+                            Icon(
+                                painter = painterResource(id = R.drawable.ic_alert_triangle),
+                                contentDescription = "Peringatan",
+                                tint = BadgeReviewText,
+                                modifier = Modifier
+                                    .padding(top = 2.dp)
+                                    .size(15.dp)
+                            )
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Text(
+                                text = authState.errorMessage,
+                                color = BadgeReviewText,
+                                fontSize = 12.sp,
+                                lineHeight = 16.sp,
+                                modifier = Modifier.weight(1f)
+                            )
+                            Icon(
+                                painter = painterResource(id = R.drawable.ic_close),
+                                contentDescription = "Tutup pesan",
+                                tint = BadgeReviewText,
+                                modifier = Modifier
+                                    .size(15.dp)
+                                    .clickable { onClearError() }
+                            )
+                        }
+                    }
+                }
+
+                Button(
+                    onClick = onSignInWithGoogle,
+                    enabled = !authState.isSigningIn,
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = WalleyDarkNavy,
+                        contentColor = Color.White
+                    ),
+                    shape = RoundedCornerShape(12.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(46.dp)
+                ) {
+                    if (authState.isSigningIn) {
+                        CircularProgressIndicator(
+                            color = Color.White,
+                            strokeWidth = 2.dp,
+                            modifier = Modifier.size(16.dp)
+                        )
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text("Menghubungkan...", fontSize = 14.sp, fontWeight = FontWeight.Bold)
+                    } else {
+                        Surface(
+                            shape = CircleShape,
+                            color = Color.White,
+                            modifier = Modifier.size(22.dp)
+                        ) {
+                            Box(contentAlignment = Alignment.Center) {
+                                Image(
+                                    painter = painterResource(id = R.drawable.ic_google),
+                                    contentDescription = "Logo Google",
+                                    modifier = Modifier.size(14.dp)
+                                )
+                            }
+                        }
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text("Hubungkan Akun Google", fontSize = 14.sp, fontWeight = FontWeight.Bold)
+                    }
+                }
+            }
+        }
     }
 }
 

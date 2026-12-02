@@ -4,6 +4,7 @@ import android.content.Context
 import com.example.walley.data.local.WalleySQLiteHelper
 import com.example.walley.data.local.entity.MerchantMappingEntity
 import com.example.walley.data.local.entity.TransactionEntity
+import com.example.walley.data.sync.CloudSyncRepository
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.withContext
@@ -11,9 +12,11 @@ import kotlinx.coroutines.withContext
 /**
  * Semua akses database dijalankan di Dispatchers.IO supaya main thread
  * (yang menggambar animasi/UI) tidak pernah tertahan oleh disk I/O.
+ * Jika pengguna login dengan Google, perubahan juga disinkronkan ke Cloud Firestore.
  */
 class TransactionRepository(context: Context) {
     private val helper = WalleySQLiteHelper.getInstance(context)
+    private val cloudSync = CloudSyncRepository.getInstance(context)
 
     val allTransactions: StateFlow<List<TransactionEntity>> = helper.transactionsFlow
 
@@ -23,10 +26,12 @@ class TransactionRepository(context: Context) {
 
     suspend fun insertTransaction(transaction: TransactionEntity) = withContext(Dispatchers.IO) {
         helper.insertTransaction(transaction)
+        cloudSync.pushTransactionAsync(transaction)
     }
 
     suspend fun deleteTransaction(id: String) = withContext(Dispatchers.IO) {
         helper.deleteTransaction(id)
+        cloudSync.deleteTransactionAsync(id)
     }
 
     suspend fun saveMerchantCategoryMapping(merchantName: String, categoryId: String, categoryName: String) =
@@ -38,6 +43,7 @@ class TransactionRepository(context: Context) {
                 lastUpdated = System.currentTimeMillis()
             )
             helper.insertOrUpdateMapping(mapping)
+            cloudSync.pushMerchantMappingAsync(mapping)
         }
 
     suspend fun getCategoryForMerchant(merchantName: String): MerchantMappingEntity? =

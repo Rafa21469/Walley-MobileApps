@@ -102,26 +102,29 @@ class IndonesianBankParser(
     }
 
     private fun detectTransactionType(lower: String, rawBody: String): TransactionType? {
+        // Hapus frasa "terima kasih" agar tidak salah memicu kata kunci "terima"
+        val lowerNoThanks = lower.replace("terima kasih", "")
+
         // Sinyal sangat spesifik untuk m-banking (mutasi CR/DB, terdebit/bertambah)
-        if (Regex("\\b(mutasi\\s+cr|kredit|credit)\\b").containsMatchIn(lower) ||
-            lower.contains("mutasi masuk") ||
-            lower.contains("uang masuk") ||
-            lower.contains("dana masuk") ||
-            lower.contains("saldo masuk") ||
-            lower.contains("transfer masuk") ||
-            lower.contains("bertambah") ||
-            lower.contains("menerima") ||
-            lower.contains("terima") ||
-            lower.contains("diterima") ||
-            lower.contains("received") ||
-            lower.contains("top up") ||
-            lower.contains("top-up") ||
-            lower.contains("topup") ||
-            lower.contains("isi saldo") ||
-            lower.contains("refund") ||
-            lower.contains("pengembalian dana") ||
-            lower.contains("pencairan") ||
-            lower.contains("bunga tabungan")
+        if (Regex("\\b(mutasi\\s+cr|kredit|credit)\\b").containsMatchIn(lowerNoThanks) ||
+            lowerNoThanks.contains("mutasi masuk") ||
+            lowerNoThanks.contains("uang masuk") ||
+            lowerNoThanks.contains("dana masuk") ||
+            lowerNoThanks.contains("saldo masuk") ||
+            lowerNoThanks.contains("transfer masuk") ||
+            lowerNoThanks.contains("bertambah") ||
+            lowerNoThanks.contains("menerima") ||
+            Regex("\\bterima\\b").containsMatchIn(lowerNoThanks) ||
+            lowerNoThanks.contains("diterima") ||
+            lowerNoThanks.contains("received") ||
+            lowerNoThanks.contains("top up") ||
+            lowerNoThanks.contains("top-up") ||
+            lowerNoThanks.contains("topup") ||
+            lowerNoThanks.contains("isi saldo") ||
+            lowerNoThanks.contains("refund") ||
+            lowerNoThanks.contains("pengembalian dana") ||
+            lowerNoThanks.contains("pencairan") ||
+            lowerNoThanks.contains("bunga tabungan")
         ) {
             return TransactionType.INCOME
         }
