@@ -5,6 +5,7 @@ import android.content.Context
 import android.database.sqlite.SQLiteDatabase
 import android.database.sqlite.SQLiteOpenHelper
 import com.example.walley.data.local.entity.AppSourceEntity
+import com.example.walley.data.local.entity.CategoryBudgetEntity
 import com.example.walley.data.local.entity.MerchantMappingEntity
 import com.example.walley.data.local.entity.TransactionEntity
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -20,6 +21,9 @@ class WalleySQLiteHelper private constructor(context: Context) :
     private val _appSourcesFlow = MutableStateFlow<List<AppSourceEntity>>(emptyList())
     val appSourcesFlow: StateFlow<List<AppSourceEntity>> = _appSourcesFlow.asStateFlow()
 
+    private val _categoryBudgetsFlow = MutableStateFlow<List<CategoryBudgetEntity>>(emptyList())
+    val categoryBudgetsFlow: StateFlow<List<CategoryBudgetEntity>> = _categoryBudgetsFlow.asStateFlow()
+
     @Volatile
     private var isLoaded = false
 
@@ -33,6 +37,7 @@ class WalleySQLiteHelper private constructor(context: Context) :
             if (isLoaded) return
             refreshTransactions()
             refreshAppSources()
+            refreshCategoryBudgets()
             isLoaded = true
         }
     }
@@ -81,8 +86,19 @@ class WalleySQLiteHelper private constructor(context: Context) :
             """.trimIndent()
         )
 
+        db.execSQL(
+            """
+            CREATE TABLE category_budgets (
+                categoryName TEXT PRIMARY KEY,
+                limitAmount REAL NOT NULL
+            )
+            """.trimIndent()
+        )
+
         // Seed default app sources (all supported Indonesian e-wallets & banks)
         seedDefaultAppSources(db)
+        // Seed default category budgets
+        seedDefaultCategoryBudgets(db)
     }
 
     private fun seedDefaultAppSources(db: SQLiteDatabase) {
@@ -122,6 +138,22 @@ class WalleySQLiteHelper private constructor(context: Context) :
         }
     }
 
+    private fun seedDefaultCategoryBudgets(db: SQLiteDatabase) {
+        val defaultBudgets = listOf(
+            "Makan & Minum" to 1400000.0,
+            "Belanja" to 800000.0,
+            "Transport" to 500000.0,
+            "Hiburan" to 300000.0
+        )
+        defaultBudgets.forEach { (catName, limit) ->
+            val cv = ContentValues().apply {
+                put("categoryName", catName)
+                put("limitAmount", limit)
+            }
+            db.insertWithOnConflict("category_budgets", null, cv, SQLiteDatabase.CONFLICT_IGNORE)
+        }
+    }
+
     override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {
         if (oldVersion < 2) {
             // Pertahankan tabel transactions & merchant_mappings, perbarui daftar app_sources
@@ -137,6 +169,17 @@ class WalleySQLiteHelper private constructor(context: Context) :
                 put("isEnabled", 1)
             }
             db.insertWithOnConflict("app_sources", null, cv, SQLiteDatabase.CONFLICT_IGNORE)
+        }
+        if (oldVersion < 4) {
+            db.execSQL(
+                """
+                CREATE TABLE IF NOT EXISTS category_budgets (
+                    categoryName TEXT PRIMARY KEY,
+                    limitAmount REAL NOT NULL
+                )
+                """.trimIndent()
+            )
+            seedDefaultCategoryBudgets(db)
         }
     }
 
@@ -385,9 +428,43 @@ class WalleySQLiteHelper private constructor(context: Context) :
         }
     }
 
+    // Category Budgets Operations
+    fun refreshCategoryBudgets() {
+        val list = mutableListOf<CategoryBudgetEntity>()
+        val db = readableDatabase
+        val cursor = db.rawQuery("SELECT * FROM category_budgets ORDER BY categoryName ASC", null)
+        cursor.use { c ->
+            while (c.moveToNext()) {
+                list.add(
+                    CategoryBudgetEntity(
+                        categoryName = c.getString(c.getColumnIndexOrThrow("categoryName")),
+                        limitAmount = c.getDouble(c.getColumnIndexOrThrow("limitAmount"))
+                    )
+                )
+            }
+        }
+        _categoryBudgetsFlow.value = list
+    }
+
+    fun insertOrUpdateCategoryBudget(categoryName: String, limitAmount: Double) {
+        val db = writableDatabase
+        val cv = ContentValues().apply {
+            put("categoryName", categoryName)
+            put("limitAmount", limitAmount)
+        }
+        db.insertWithOnConflict("category_budgets", null, cv, SQLiteDatabase.CONFLICT_REPLACE)
+        refreshCategoryBudgets()
+    }
+
+    fun deleteCategoryBudget(categoryName: String) {
+        val db = writableDatabase
+        db.delete("category_budgets", "categoryName = ?", arrayOf(categoryName))
+        refreshCategoryBudgets()
+    }
+
     companion object {
         private const val DATABASE_NAME = "walley_native.db"
-        private const val DATABASE_VERSION = 3
+        private const val DATABASE_VERSION = 4
 
         @Volatile
         private var INSTANCE: WalleySQLiteHelper? = null

@@ -4,6 +4,7 @@ import android.app.Application
 import android.util.Log
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import com.example.walley.data.local.entity.CategoryBudgetEntity
 import com.example.walley.data.local.entity.TransactionEntity
 import com.example.walley.data.repository.TransactionRepository
 import com.example.walley.model.Category
@@ -39,6 +40,13 @@ class TransactionsViewModel(application: Application) : AndroidViewModel(applica
             // Eagerly: data tetap "hangat" selama app hidup, jadi pindah tab tidak memicu reload.
             started = SharingStarted.Eagerly,
             initialValue = repository.allTransactions.value.toUiModels()
+        )
+
+    val categoryBudgetsState: StateFlow<List<CategoryBudgetEntity>> = repository.categoryBudgets
+        .stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.Eagerly,
+            initialValue = repository.categoryBudgets.value
         )
 
     private fun List<TransactionEntity>.toUiModels(): List<Transaction> {
@@ -159,6 +167,26 @@ class TransactionsViewModel(application: Application) : AndroidViewModel(applica
                 repository.deleteTransaction(id)
             } catch (e: Throwable) {
                 Log.e("TransactionsVM", "Error deleting transaction: ${e.message}")
+            }
+        }
+    }
+
+    fun saveCategoryBudget(categoryName: String, limitAmount: Double) {
+        viewModelScope.launch {
+            try {
+                repository.saveCategoryBudget(categoryName.trim(), limitAmount)
+            } catch (e: Throwable) {
+                Log.e("TransactionsVM", "Error saving category budget: ${e.message}")
+            }
+        }
+    }
+
+    fun deleteCategoryBudget(categoryName: String) {
+        viewModelScope.launch {
+            try {
+                repository.deleteCategoryBudget(categoryName)
+            } catch (e: Throwable) {
+                Log.e("TransactionsVM", "Error deleting category budget: ${e.message}")
             }
         }
     }
