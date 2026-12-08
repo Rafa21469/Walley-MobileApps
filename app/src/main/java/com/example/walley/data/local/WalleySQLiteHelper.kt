@@ -140,7 +140,6 @@ class WalleySQLiteHelper private constructor(context: Context) :
 
     private fun seedDefaultCategoryBudgets(db: SQLiteDatabase) {
         val defaultBudgets = listOf(
-            "Makan & Minum" to 1400000.0,
             "Belanja" to 800000.0,
             "Transport" to 500000.0,
             "Hiburan" to 300000.0
@@ -180,6 +179,9 @@ class WalleySQLiteHelper private constructor(context: Context) :
                 """.trimIndent()
             )
             seedDefaultCategoryBudgets(db)
+        }
+        if (oldVersion < 5) {
+            db.execSQL("DELETE FROM category_budgets WHERE LOWER(TRIM(categoryName)) = 'makan & minum'")
         }
     }
 
@@ -462,9 +464,65 @@ class WalleySQLiteHelper private constructor(context: Context) :
         refreshCategoryBudgets()
     }
 
+    fun getAllCategoryBudgetsSnapshot(): List<CategoryBudgetEntity> {
+        val list = mutableListOf<CategoryBudgetEntity>()
+        val db = readableDatabase
+        val cursor = db.rawQuery("SELECT * FROM category_budgets ORDER BY categoryName ASC", null)
+        cursor.use { c ->
+            while (c.moveToNext()) {
+                list.add(
+                    CategoryBudgetEntity(
+                        categoryName = c.getString(c.getColumnIndexOrThrow("categoryName")),
+                        limitAmount = c.getDouble(c.getColumnIndexOrThrow("limitAmount"))
+                    )
+                )
+            }
+        }
+        return list
+    }
+
+    fun replaceCategoryBudgets(budgets: List<CategoryBudgetEntity>) {
+        val db = writableDatabase
+        db.beginTransaction()
+        try {
+            db.delete("category_budgets", null, null)
+            budgets.forEach { budget ->
+                val cv = ContentValues().apply {
+                    put("categoryName", budget.categoryName)
+                    put("limitAmount", budget.limitAmount)
+                }
+                db.insertWithOnConflict("category_budgets", null, cv, SQLiteDatabase.CONFLICT_REPLACE)
+            }
+            db.setTransactionSuccessful()
+        } finally {
+            db.endTransaction()
+        }
+        refreshCategoryBudgets()
+    }
+
+    /**
+     * Menghapus seluruh data transaksi, mapping merchant, dan mereset anggaran ke default.
+     * Dipakai saat logout atau berpindah akun Google agar data antar akun tidak tercampur.
+     */
+    fun clearUserDataAndResetDefaults() {
+        val db = writableDatabase
+        db.beginTransaction()
+        try {
+            db.delete("transactions", null, null)
+            db.delete("merchant_mappings", null, null)
+            db.delete("category_budgets", null, null)
+            seedDefaultCategoryBudgets(db)
+            db.setTransactionSuccessful()
+        } finally {
+            db.endTransaction()
+        }
+        refreshTransactions()
+        refreshCategoryBudgets()
+    }
+
     companion object {
         private const val DATABASE_NAME = "walley_native.db"
-        private const val DATABASE_VERSION = 4
+        private const val DATABASE_VERSION = 5
 
         @Volatile
         private var INSTANCE: WalleySQLiteHelper? = null

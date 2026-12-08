@@ -33,6 +33,11 @@ fun formatPercentage(pct: Float): String {
     return if (pctVal > 0f && pctVal < 1f) "< 1%" else "${pctVal.toInt()}%"
 }
 
+private fun normalizeBudgetCategory(categoryName: String): String {
+    val trimmed = categoryName.trim()
+    return if (trimmed.equals("Makan & Minum", ignoreCase = true)) "Belanja" else trimmed
+}
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun BudgetScreen(
@@ -41,17 +46,21 @@ fun BudgetScreen(
     val transactions by viewModel.transactionsState.collectAsState()
     val savedCategoryBudgets by viewModel.categoryBudgetsState.collectAsState()
 
+    val filteredSavedBudgets = remember(savedCategoryBudgets) {
+        savedCategoryBudgets.filterNot { it.categoryName.trim().equals("Makan & Minum", ignoreCase = true) }
+    }
+
     val expenseByCategory = remember(transactions) {
         transactions
             .filter { it.type == TransactionType.EXPENSE }
-            .groupBy { it.categoryName.trim() }
+            .groupBy { normalizeBudgetCategory(it.categoryName) }
             .mapValues { (_, list) -> list.sumOf { it.amount } }
     }
 
-    val categoryBudgets = remember(savedCategoryBudgets, expenseByCategory) {
-        val budgetMap = savedCategoryBudgets.associate { it.categoryName.trim().lowercase() to it.limitAmount }
+    val categoryBudgets = remember(filteredSavedBudgets, expenseByCategory) {
+        val budgetMap = filteredSavedBudgets.associate { it.categoryName.trim().lowercase() to it.limitAmount }
         val expenseMap = expenseByCategory.mapKeys { it.key.trim().lowercase() }
-        val allCategoryNames = (savedCategoryBudgets.map { it.categoryName.trim() } + expenseByCategory.keys.map { it.trim() })
+        val allCategoryNames = (filteredSavedBudgets.map { it.categoryName.trim() } + expenseByCategory.keys.map { it.trim() })
             .distinctBy { it.lowercase() }
 
         allCategoryNames.map { catName ->
@@ -69,7 +78,7 @@ fun BudgetScreen(
     val totalPct = if (totalLimit > 0) (totalSpent / totalLimit).toFloat() else 0f
 
     var showAddEditSheet by remember { mutableStateOf(false) }
-    var targetCategoryName by remember { mutableStateOf("Makan & Minum") }
+    var targetCategoryName by remember { mutableStateOf("Belanja") }
     var isCustomCategory by remember { mutableStateOf(false) }
     var customCategoryName by remember { mutableStateOf("") }
     var limitInputText by remember { mutableStateOf("") }
@@ -77,7 +86,7 @@ fun BudgetScreen(
 
     fun openAddEditSheet(categoryName: String? = null, currentLimit: Double? = null) {
         if (categoryName != null) {
-            val standardCategories = listOf("Makan & Minum", "Belanja", "Transport", "Hiburan", "Lainnya")
+            val standardCategories = listOf("Belanja", "Transport", "Hiburan", "Lainnya")
             if (standardCategories.any { it.equals(categoryName, ignoreCase = true) }) {
                 targetCategoryName = standardCategories.first { it.equals(categoryName, ignoreCase = true) }
                 isCustomCategory = false
@@ -89,7 +98,7 @@ fun BudgetScreen(
             }
             limitInputText = currentLimit?.takeIf { it > 0 }?.toLong()?.toString() ?: ""
         } else {
-            targetCategoryName = "Makan & Minum"
+            targetCategoryName = "Belanja"
             isCustomCategory = false
             customCategoryName = ""
             limitInputText = ""
@@ -363,7 +372,6 @@ fun BudgetScreen(
                     Spacer(modifier = Modifier.height(8.dp))
 
                     val defaultCategoryOptions = listOf(
-                        "Makan & Minum",
                         "Belanja",
                         "Transport",
                         "Hiburan",
@@ -449,7 +457,7 @@ fun BudgetScreen(
                             }
                         },
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                        placeholder = { Text("1400000", color = MaterialTheme.colorScheme.onSurfaceVariant) },
+                        placeholder = { Text("800000", color = MaterialTheme.colorScheme.onSurfaceVariant) },
                         modifier = Modifier.fillMaxWidth(),
                         colors = OutlinedTextFieldDefaults.colors(
                             focusedTextColor = MaterialTheme.colorScheme.onSurface,
@@ -470,7 +478,7 @@ fun BudgetScreen(
                         horizontalArrangement = Arrangement.spacedBy(12.dp)
                     ) {
                         val finalCategoryName = if (isCustomCategory) customCategoryName.trim() else targetCategoryName.trim()
-                        val existingBudget = savedCategoryBudgets.firstOrNull { it.categoryName.equals(finalCategoryName, ignoreCase = true) }
+                        val existingBudget = filteredSavedBudgets.firstOrNull { it.categoryName.equals(finalCategoryName, ignoreCase = true) }
 
                         if (existingBudget != null) {
                             OutlinedButton(

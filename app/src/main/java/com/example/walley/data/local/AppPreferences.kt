@@ -31,10 +31,24 @@ class AppPreferences(context: Context) {
         prefs.edit().putLong(KEY_LAST_SYNC_TIMESTAMP, timestamp).apply()
     }
 
+    fun getLastAccountUid(): String? =
+        prefs.getString(KEY_LAST_ACCOUNT_UID, null)?.takeIf { it.isNotBlank() }
+
+    fun setLastAccountUid(uid: String?) {
+        val editor = prefs.edit()
+        if (uid.isNullOrBlank()) {
+            editor.remove(KEY_LAST_ACCOUNT_UID)
+        } else {
+            editor.putString(KEY_LAST_ACCOUNT_UID, uid)
+        }
+        editor.apply()
+    }
+
     companion object {
         private const val PREFS_NAME = "walley_app_prefs"
         private const val KEY_ONBOARDING_COMPLETED = "onboarding_completed"
         private const val KEY_STORAGE_MODE = "storage_mode"
         private const val KEY_LAST_SYNC_TIMESTAMP = "last_sync_timestamp"
+        private const val KEY_LAST_ACCOUNT_UID = "last_account_uid"
     }
 }

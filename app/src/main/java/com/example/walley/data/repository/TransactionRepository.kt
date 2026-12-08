@@ -38,10 +38,12 @@ class TransactionRepository(context: Context) {
 
     suspend fun saveCategoryBudget(categoryName: String, limitAmount: Double) = withContext(Dispatchers.IO) {
         helper.insertOrUpdateCategoryBudget(categoryName, limitAmount)
+        cloudSync.pushCategoryBudgetAsync(categoryName, limitAmount)
     }
 
     suspend fun deleteCategoryBudget(categoryName: String) = withContext(Dispatchers.IO) {
         helper.deleteCategoryBudget(categoryName)
+        cloudSync.deleteCategoryBudgetAsync(categoryName)
     }
 
     suspend fun saveMerchantCategoryMapping(merchantName: String, categoryId: String, categoryName: String) =
