@@ -166,6 +166,7 @@ class AuthRepository private constructor(context: Context) {
         runCatching {
             CredentialManager.create(appContext).clearCredentialState(ClearCredentialStateRequest())
         }
+        cloudSync.clearLocalUserData()
         prefs.setStorageMode(StorageMode.LOCAL)
         _storageMode.value = StorageMode.LOCAL
         _currentUser.value = null

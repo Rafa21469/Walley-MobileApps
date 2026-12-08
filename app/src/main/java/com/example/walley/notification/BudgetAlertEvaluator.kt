@@ -62,7 +62,10 @@ object BudgetAlertEvaluator {
                     }
                 )
             }
-            .groupBy { it.categoryName }
+            .groupBy {
+                val trimmed = it.categoryName.trim()
+                if (trimmed.equals("Makan & Minum", ignoreCase = true)) "Belanja" else trimmed
+            }
             .mapValues { (_, list) -> list.sumOf { it.amount } }
     }
 

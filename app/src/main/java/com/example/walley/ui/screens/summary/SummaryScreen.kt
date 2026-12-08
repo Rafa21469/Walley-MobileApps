@@ -37,20 +37,31 @@ import com.example.walley.model.TransactionType
 import com.example.walley.ui.components.BudgetLimitDialog
 import com.example.walley.util.CategoryBreakdown
 import com.example.walley.ui.components.WalleyIcons
+import com.example.walley.ui.screens.budget.formatPercentage
 import com.example.walley.ui.screens.transactions.TransactionsViewModel
 import com.example.walley.ui.screens.transactions.formatRupiah
 import com.example.walley.ui.theme.*
 import java.text.SimpleDateFormat
 import java.util.Calendar
 import java.util.Locale
+private fun getCategoryIconRes(categoryName: String): Int {
+    return when {
+        categoryName.contains("Makan", ignoreCase = true) || categoryName.contains("Minum", ignoreCase = true) -> R.drawable.ic_soup
+        categoryName.contains("Transport", ignoreCase = true) -> R.drawable.ic_car_front
+        categoryName.contains("Belanja", ignoreCase = true) -> R.drawable.ic_handbag
+        categoryName.contains("Hiburan", ignoreCase = true) -> R.drawable.ic_gamepad
+        else -> R.drawable.ic_more_horizontal
+    }
+}
 
 @Composable
 fun SummaryScreen(
-    viewModel: TransactionsViewModel = viewModel()
+    viewModel: TransactionsViewModel = viewModel(),
+    onNavigateToBudget: () -> Unit = {},
+    onOpenDrawer: () -> Unit = {}
 ) {
-    val allTransactions by viewModel.transactionsState.collectAsState()
+    val transactions by viewModel.transactionsState.collectAsState()
 
-    // Pemilih bulan: pola yang sama dengan halaman Transaksi (0 = bulan ini).
     var monthOffset by remember { mutableIntStateOf(0) }
     val selectedMonthCal = remember(monthOffset) {
         Calendar.getInstance().apply { add(Calendar.MONTH, monthOffset) }
@@ -60,11 +71,10 @@ fun SummaryScreen(
             .replaceFirstChar { it.uppercase() }
     }
 
-    // Hanya transaksi pada bulan yang dipilih; semua angka di bawah dihitung dari sini.
-    val transactions = remember(allTransactions, monthOffset) {
+    val filteredTransactions = remember(transactions, monthOffset) {
         val targetYear = selectedMonthCal.get(Calendar.YEAR)
         val targetMonth = selectedMonthCal.get(Calendar.MONTH)
-        allTransactions.filter { tx ->
+        transactions.filter { tx ->
             if (tx.timestamp <= 0L) {
                 monthOffset == 0
             } else {
@@ -74,18 +84,18 @@ fun SummaryScreen(
         }
     }
 
-    // Hitung sekali per perubahan data, bukan setiap recomposition/frame animasi.
-    val expenseByCategory = remember(transactions) {
-        transactions
+    // Hitung pengeluaran per kategori (case & trim insensitive)
+    val expenseByCategory = remember(filteredTransactions) {
+        filteredTransactions
             .filter { it.type == TransactionType.EXPENSE }
-            .groupBy { it.categoryName }
+            .groupBy { it.categoryName.trim() }
             .mapValues { (_, list) -> list.sumOf { it.amount } }
     }
     val totalExpense = remember(expenseByCategory) { expenseByCategory.values.sum() }
     // Data daftar "Per kategori" untuk bulan terpilih (tampilan saja; Batas anggaran tetap pakai expenseByCategory).
     val categoryShares = remember(expenseByCategory) { CategoryBreakdown.build(expenseByCategory) }
-    val totalIncome = remember(transactions) {
-        transactions
+    val totalIncome = remember(filteredTransactions) {
+        filteredTransactions
             .filter { it.type == TransactionType.INCOME }
             .sumOf { it.amount }
     }
@@ -96,6 +106,7 @@ fun SummaryScreen(
     var showBudgetDialog by remember { mutableStateOf(false) }
     val monthlyBudget = budgetLimits.effectiveMonthly()
     val catLimits = remember(budgetLimits) { budgetLimits.effectiveCategories() }
+    val totalBudgetPct = if (monthlyBudget > 0) (totalExpense / monthlyBudget).toFloat() else 0f
 
     // Izin notifikasi (Android 13+) diminta saat batas disimpan. Hasilnya tidak memengaruhi penyimpanan.
     val context = LocalContext.current
@@ -120,8 +131,6 @@ fun SummaryScreen(
         )
     }
 
-    val budgetPct = if (monthlyBudget > 0) ((totalExpense / monthlyBudget) * 100).toInt() else 0
-
     val categoryList = remember {
         listOf(
             "Makan & Minum" to R.drawable.ic_soup,
@@ -133,33 +142,49 @@ fun SummaryScreen(
     }
 
     Scaffold(
-        containerColor = WalleyLightBackground
+        containerColor = MaterialTheme.colorScheme.background
     ) { paddingValues ->
         LazyColumn(
             modifier = Modifier
                 .fillMaxSize()
                 .padding(paddingValues)
-                .background(WalleyLightBackground)
+                .background(MaterialTheme.colorScheme.background)
                 .padding(horizontal = 16.dp),
             verticalArrangement = Arrangement.spacedBy(16.dp)
         ) {
-            // Dark Navy Header Card (Image 5)
+            // Dark Header Card
             item {
                 Card(
-                    colors = CardDefaults.cardColors(containerColor = WalleyDarkNavy),
+                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer),
                     shape = RoundedCornerShape(20.dp),
-                    modifier = Modifier.fillMaxWidth().padding(top = 16.dp)
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(top = 16.dp)
+                        .border(1.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(20.dp))
                 ) {
                     Column(
                         modifier = Modifier
                             .fillMaxWidth()
                             .padding(20.dp)
                     ) {
+                        // Header Row: Menu Sidebar di Kiri, Navigasi Bulan di Kanan
                         Row(
                             modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.SpaceBetween,
                             verticalAlignment = Alignment.CenterVertically
                         ) {
+                            IconButton(
+                                onClick = onOpenDrawer,
+                                modifier = Modifier.size(28.dp)
+                            ) {
+                                Icon(
+                                    painter = painterResource(R.drawable.ic_menu),
+                                    contentDescription = "Menu Sidebar",
+                                    tint = Color.White,
+                                    modifier = Modifier.size(22.dp)
+                                )
+                            }
+
                             Row(verticalAlignment = Alignment.CenterVertically) {
                                 Icon(
                                     imageVector = WalleyIcons.ChevronLeft,
@@ -169,14 +194,14 @@ fun SummaryScreen(
                                         .size(20.dp)
                                         .clickable { monthOffset -= 1 }
                                 )
-                                Spacer(modifier = Modifier.width(12.dp))
+                                Spacer(modifier = Modifier.width(8.dp))
                                 Text(
                                     text = selectedMonthLabel,
                                     color = Color.White,
-                                    fontSize = 16.sp,
+                                    fontSize = 15.sp,
                                     fontWeight = FontWeight.Bold
                                 )
-                                Spacer(modifier = Modifier.width(12.dp))
+                                Spacer(modifier = Modifier.width(8.dp))
                                 Icon(
                                     imageVector = WalleyIcons.ChevronRight,
                                     contentDescription = "Bulan berikutnya",
@@ -232,8 +257,12 @@ fun SummaryScreen(
                             modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.SpaceBetween
                         ) {
-                            Text("${transactions.size} Transaksi Tercatat", color = Color.White.copy(alpha = 0.7f), fontSize = 12.sp)
-                            Text("$budgetPct% dari anggaran", color = Color.White.copy(alpha = 0.7f), fontSize = 12.sp)
+                            Text("${filteredTransactions.size} Transaksi Tercatat", color = Color.White.copy(alpha = 0.7f), fontSize = 12.sp)
+                            Text(
+                                text = if (monthlyBudget > 0) "${formatPercentage(totalBudgetPct)} dari anggaran" else "Belum ada batas anggaran",
+                                color = Color.White.copy(alpha = 0.7f),
+                                fontSize = 12.sp
+                            )
                         }
                     }
                 }
@@ -241,24 +270,26 @@ fun SummaryScreen(
 
             // Section "Per kategori"
             item {
-                Text("Per kategori", color = TextDarkPrimary, fontSize = 16.sp, fontWeight = FontWeight.Bold)
+                Text("Per kategori", color = MaterialTheme.colorScheme.onSurface, fontSize = 16.sp, fontWeight = FontWeight.Bold)
             }
 
             item {
                 Card(
-                    colors = CardDefaults.cardColors(containerColor = WalleyCardWhite),
+                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
                     shape = RoundedCornerShape(16.dp),
-                    modifier = Modifier.fillMaxWidth().border(1.dp, WalleyCardBorder, RoundedCornerShape(16.dp))
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .border(1.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(16.dp))
                 ) {
                     Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
                         if (totalExpense == 0.0) {
-                            Text("Belum ada transaksi pengeluaran bulan ini.", color = TextDarkMuted, fontSize = 13.sp)
+                            Text("Belum ada transaksi pengeluaran bulan ini.", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 13.sp)
                         } else {
                             // Urut terbesar, persen Largest Remainder (total 100%), porsi kecil "<1%".
                             val iconByCategory = categoryList.toMap()
                             categoryShares.forEach { share ->
                                 CategoryProgressRow(
-                                    iconByCategory[share.name],
+                                    iconByCategory[share.name] ?: getCategoryIconRes(share.name),
                                     share.name,
                                     formatRupiah(share.amount),
                                     share.percentLabel,
@@ -277,7 +308,7 @@ fun SummaryScreen(
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Text("Batas anggaran", color = TextDarkPrimary, fontSize = 16.sp, fontWeight = FontWeight.Bold)
+                    Text("Batas anggaran", color = MaterialTheme.colorScheme.onSurface, fontSize = 16.sp, fontWeight = FontWeight.Bold)
                     // Tombol kapsul lembut: latar & garis cyan tipis, ikon dalam lingkaran aksen, panah penanda.
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
@@ -295,15 +326,15 @@ fun SummaryScreen(
                                 .clip(CircleShape)
                                 .background(WalleyCyan.copy(alpha = 0.18f))
                         ) {
-                            Icon(painter = painterResource(R.drawable.ic_settings), contentDescription = "Settings", modifier = Modifier.size(14.dp), tint = WalleyDarkNavy)
+                            Icon(painter = painterResource(R.drawable.ic_settings), contentDescription = "Settings", modifier = Modifier.size(14.dp), tint = WalleyCyan)
                         }
                         Spacer(modifier = Modifier.width(8.dp))
-                        Text("Atur batas anggaran", color = TextDarkPrimary, fontSize = 13.sp, fontWeight = FontWeight.Bold)
+                        Text("Atur batas anggaran", color = MaterialTheme.colorScheme.onSurface, fontSize = 13.sp, fontWeight = FontWeight.Bold)
                         Spacer(modifier = Modifier.width(4.dp))
                         Icon(
                             imageVector = WalleyIcons.ChevronRight,
                             contentDescription = null,
-                            tint = TextDarkSecondary,
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
                             modifier = Modifier.size(16.dp)
                         )
                     }
@@ -312,14 +343,23 @@ fun SummaryScreen(
 
             item {
                 Card(
-                    colors = CardDefaults.cardColors(containerColor = WalleyCardWhite),
+                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
                     shape = RoundedCornerShape(16.dp),
-                    modifier = Modifier.fillMaxWidth().border(1.dp, WalleyCardBorder, RoundedCornerShape(16.dp))
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .border(1.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(16.dp))
                 ) {
                     Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
+                        val budgetExpenseByCategory = remember(expenseByCategory) {
+                            expenseByCategory.entries
+                                .groupBy { (cat, _) ->
+                                    if (cat.trim().equals("Makan & Minum", ignoreCase = true)) "Belanja" else cat.trim()
+                                }
+                                .mapValues { (_, entries) -> entries.sumOf { it.value } }
+                        }
                         catLimits.forEachIndexed { index, (catName, limit) ->
-                            val spent = expenseByCategory[catName] ?: 0.0
-                            val pct = (spent / limit).toFloat()
+                            val spent = budgetExpenseByCategory[catName] ?: 0.0
+                            val pct = if (limit > 0) (spent / limit).toFloat() else 0f
                             val isWarning = pct >= 0.8f
                             val statusStr = when {
                                 pct >= 1f -> "${(pct * 100).toInt()}% • Melebihi batas"
@@ -329,7 +369,7 @@ fun SummaryScreen(
 
                             BudgetLimitRow(catName, formatRupiah(spent), formatRupiah(limit), statusStr, isWarning, pct.coerceIn(0f, 1f))
                             if (index < catLimits.size - 1) {
-                                HorizontalDivider(color = WalleyCardBorder)
+                                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
                             }
                         }
                     }
@@ -365,12 +405,12 @@ fun CategoryProgressRow(
                     tint = WalleyCyan
                 )
                 Spacer(modifier = Modifier.width(8.dp))
-                Text(title, color = TextDarkPrimary, fontSize = 14.sp, fontWeight = FontWeight.Bold)
+                Text(title, color = MaterialTheme.colorScheme.onSurface, fontSize = 14.sp, fontWeight = FontWeight.Bold)
             }
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(amountStr, color = TextDarkPrimary, fontSize = 14.sp, fontWeight = FontWeight.Bold)
+                Text(amountStr, color = MaterialTheme.colorScheme.onSurface, fontSize = 14.sp, fontWeight = FontWeight.Bold)
                 Spacer(modifier = Modifier.width(12.dp))
-                Text(pctStr, color = TextDarkMuted, fontSize = 12.sp)
+                Text(pctStr, color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 12.sp)
             }
         }
 
@@ -403,7 +443,7 @@ fun BudgetLimitRow(
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically
         ) {
-            Text(title, color = TextDarkPrimary, fontSize = 15.sp, fontWeight = FontWeight.Bold)
+            Text(title, color = MaterialTheme.colorScheme.onSurface, fontSize = 15.sp, fontWeight = FontWeight.Bold)
             Row(verticalAlignment = Alignment.CenterVertically) {
                 if (isWarning) {
                     Icon(
@@ -416,7 +456,7 @@ fun BudgetLimitRow(
                 }
                 Text(
                     statusStr,
-                    color = if (isWarning) TextDarkPrimary else TextDarkMuted,
+                    color = if (isWarning) ExpenseRed else MaterialTheme.colorScheme.onSurfaceVariant,
                     fontSize = 12.sp,
                     fontWeight = if (isWarning) FontWeight.Bold else FontWeight.Normal
                 )
@@ -427,7 +467,7 @@ fun BudgetLimitRow(
 
         Text(
             text = "$spentStr dari $limitStr",
-            color = TextDarkMuted,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
             fontSize = 13.sp
         )
 
@@ -439,7 +479,7 @@ fun BudgetLimitRow(
                 .fillMaxWidth()
                 .height(6.dp)
                 .clip(RoundedCornerShape(3.dp)),
-            color = if (isWarning) WalleyDarkNavy else WalleyCyan,
+            color = if (isWarning) ExpenseRed else WalleyCyan,
             trackColor = Color(0xFFE2E8F0)
         )
     }

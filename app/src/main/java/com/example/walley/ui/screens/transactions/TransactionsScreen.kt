@@ -5,7 +5,6 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
@@ -14,6 +13,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.tooling.preview.Preview
@@ -21,7 +21,6 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.example.walley.R
-import androidx.compose.ui.platform.LocalContext
 import com.example.walley.model.Transaction
 import com.example.walley.model.TransactionType
 import com.example.walley.ui.components.ActiveFilterChips
@@ -47,7 +46,8 @@ fun TransactionsScreen(
     skipInitialPermissionDialog: Boolean = false,
     onNavigateToAddTransaction: () -> Unit,
     onNavigateToReviewTransaction: (String) -> Unit,
-    onNavigateToAppSources: () -> Unit
+    onNavigateToAppSources: () -> Unit,
+    onOpenDrawer: () -> Unit = {}
 ) {
     val context = LocalContext.current
     var showPermissionDialog by remember { mutableStateOf(false) }
@@ -63,6 +63,7 @@ fun TransactionsScreen(
     }
 
     val transactions by viewModel.transactionsState.collectAsState()
+    val savedCategoryBudgets by viewModel.categoryBudgetsState.collectAsState()
 
     var monthOffset by remember { mutableIntStateOf(0) }
     val selectedMonthCal = remember(monthOffset) {
@@ -86,7 +87,6 @@ fun TransactionsScreen(
         }
     }
 
-    val needsReviewCount = remember(filteredTransactions) { filteredTransactions.count { it.needsReview } }
     val totalExpense = remember(filteredTransactions) {
         filteredTransactions.filter { it.type == TransactionType.EXPENSE }.sumOf { it.amount }
     }
@@ -97,6 +97,10 @@ fun TransactionsScreen(
     val budgetLimits by viewModel.budgetLimits.collectAsState()
     val monthlyBudget = budgetLimits.effectiveMonthly()
     val remainingBudget = (monthlyBudget - totalExpense).coerceAtLeast(0.0)
+
+    val needsReviewCount = remember(filteredTransactions) {
+        filteredTransactions.count { it.needsReview }
+    }
 
     // Pencarian & filter: hanya memengaruhi daftar; header tetap menghitung seluruh bulan.
     val transactionFilter by viewModel.transactionFilter.collectAsState()
@@ -117,6 +121,7 @@ fun TransactionsScreen(
     }
 
     Scaffold(
+        containerColor = MaterialTheme.colorScheme.background,
         floatingActionButton = {
             FloatingActionButton(
                 onClick = onNavigateToAddTransaction,
@@ -138,15 +143,16 @@ fun TransactionsScreen(
             modifier = Modifier
                 .fillMaxSize()
                 .padding(paddingValues)
-                .background(WalleyLightBackground)
+                .background(MaterialTheme.colorScheme.background)
         ) {
-            // Header Section (Dark Navy rounded card like Image 3)
+            // Header Section Card
             Card(
-                colors = CardDefaults.cardColors(containerColor = WalleyDarkNavy),
+                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer),
                 shape = RoundedCornerShape(20.dp),
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(16.dp)
+                    .border(1.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(20.dp))
             ) {
                 Column(
                     modifier = Modifier
@@ -158,6 +164,15 @@ fun TransactionsScreen(
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically
                     ) {
+                        IconButton(onClick = onOpenDrawer) {
+                            Icon(
+                                painter = painterResource(R.drawable.ic_menu),
+                                contentDescription = "Menu Sidebar",
+                                tint = Color.White,
+                                modifier = Modifier.size(22.dp)
+                            )
+                        }
+
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Icon(
                                 imageVector = WalleyIcons.ChevronLeft,
@@ -184,15 +199,6 @@ fun TransactionsScreen(
                                     .size(22.dp)
                                     .clickable { monthOffset += 1 }
                                     .padding(2.dp)
-                            )
-                        }
-
-                        IconButton(onClick = onNavigateToAppSources) {
-                            Icon(
-                                painter = painterResource(R.drawable.ic_settings),
-                                contentDescription = "Pengaturan",
-                                tint = Color.White,
-                                modifier = Modifier.size(20.dp)
                             )
                         }
                     }
@@ -261,20 +267,20 @@ fun TransactionsScreen(
                             .height(6.dp)
                             .clip(RoundedCornerShape(3.dp)),
                         color = WalleyCyan,
-                        trackColor = Color(0xFF1E2D42),
+                        trackColor = Color(0xFF1E2D42)
                     )
                 }
             }
 
-            // Banner "3 transaksi perlu ditinjau" (Image 3)
+            // Banner "transaksi perlu ditinjau"
             if (needsReviewCount > 0) {
                 Card(
-                    colors = CardDefaults.cardColors(containerColor = WalleyCardWhite),
+                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
                     shape = RoundedCornerShape(16.dp),
                     modifier = Modifier
                         .fillMaxWidth()
                         .padding(horizontal = 16.dp, vertical = 4.dp)
-                        .border(1.dp, WalleyCardBorder, RoundedCornerShape(16.dp))
+                        .border(1.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(16.dp))
                         .clickable {
                             val reviewTx = filteredTransactions.firstOrNull { it.needsReview }
                             reviewTx?.let { onNavigateToReviewTransaction(it.id) }
@@ -296,7 +302,7 @@ fun TransactionsScreen(
                             Spacer(modifier = Modifier.width(10.dp))
                             Text(
                                 text = "$needsReviewCount transaksi perlu ditinjau",
-                                color = TextDarkPrimary,
+                                color = MaterialTheme.colorScheme.onSurface,
                                 fontSize = 14.sp,
                                 fontWeight = FontWeight.Bold
                             )
@@ -304,7 +310,7 @@ fun TransactionsScreen(
                         Icon(
                             imageVector = WalleyIcons.ChevronRight,
                             contentDescription = "Tinjau transaksi",
-                            tint = TextDarkSecondary,
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
                             modifier = Modifier.size(18.dp)
                         )
                     }
@@ -356,11 +362,11 @@ fun TransactionsScreen(
                 if (groupedTransactions.isEmpty()) {
                     item {
                         Card(
-                            colors = CardDefaults.cardColors(containerColor = WalleyCardWhite),
+                            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
                             shape = RoundedCornerShape(16.dp),
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .border(1.dp, WalleyCardBorder, RoundedCornerShape(16.dp))
+                                .border(1.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(16.dp))
                         ) {
                             Column(
                                 modifier = Modifier
@@ -371,14 +377,14 @@ fun TransactionsScreen(
                                 if (filteredTransactions.isNotEmpty() && transactionFilter.isActive) {
                                     Text(
                                         text = "Tidak ada transaksi yang cocok",
-                                        color = TextDarkPrimary,
+                                        color = MaterialTheme.colorScheme.onSurface,
                                         fontSize = 15.sp,
                                         fontWeight = FontWeight.Bold
                                     )
                                     Spacer(modifier = Modifier.height(6.dp))
                                     Text(
                                         text = "Coba kata kunci lain atau ubah filter.",
-                                        color = TextDarkMuted,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
                                         fontSize = 13.sp
                                     )
                                     Spacer(modifier = Modifier.height(12.dp))
@@ -386,19 +392,19 @@ fun TransactionsScreen(
                                         onClick = viewModel::resetTransactionFilter,
                                         shape = RoundedCornerShape(12.dp)
                                     ) {
-                                        Text("Reset filter", color = TextDarkPrimary, fontWeight = FontWeight.Bold)
+                                        Text("Reset filter", color = MaterialTheme.colorScheme.onSurface, fontWeight = FontWeight.Bold)
                                     }
                                 } else {
                                     Text(
                                         text = "Belum ada transaksi",
-                                        color = TextDarkPrimary,
+                                        color = MaterialTheme.colorScheme.onSurface,
                                         fontSize = 15.sp,
                                         fontWeight = FontWeight.Bold
                                     )
                                     Spacer(modifier = Modifier.height(6.dp))
                                     Text(
                                         text = "Catat transaksi manual dengan tombol + atau tunggu notifikasi e-wallet/m-banking masuk.",
-                                        color = TextDarkMuted,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
                                         fontSize = 13.sp
                                     )
                                 }
@@ -427,13 +433,13 @@ fun TransactionsScreen(
                         ) {
                             Text(
                                 text = dayGroup,
-                                color = TextDarkSecondary,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 fontSize = 13.sp,
                                 fontWeight = FontWeight.SemiBold
                             )
                             Text(
                                 text = subtotalText,
-                                color = if (daySubtotal > 0) IncomeCyan else TextDarkSecondary,
+                                color = if (daySubtotal > 0) IncomeCyan else MaterialTheme.colorScheme.onSurfaceVariant,
                                 fontSize = 13.sp,
                                 fontWeight = if (daySubtotal > 0) FontWeight.SemiBold else FontWeight.Normal
                             )
@@ -442,11 +448,11 @@ fun TransactionsScreen(
 
                     item {
                         Card(
-                            colors = CardDefaults.cardColors(containerColor = WalleyCardWhite),
+                            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
                             shape = RoundedCornerShape(16.dp),
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .border(1.dp, WalleyCardBorder, RoundedCornerShape(16.dp))
+                                .border(1.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(16.dp))
                         ) {
                             Column(modifier = Modifier.fillMaxWidth()) {
                                 txList.forEachIndexed { index, tx ->
@@ -457,7 +463,7 @@ fun TransactionsScreen(
                                         }
                                     )
                                     if (index < txList.size - 1) {
-                                        HorizontalDivider(color = WalleyCardBorder, thickness = 1.dp)
+                                        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant, thickness = 1.dp)
                                     }
                                 }
                             }
@@ -512,7 +518,7 @@ fun TransactionItemRow(
             Column {
                 Text(
                     text = transaction.merchant,
-                    color = TextDarkPrimary,
+                    color = MaterialTheme.colorScheme.onSurface,
                     fontSize = 15.sp,
                     fontWeight = FontWeight.Bold
                 )
@@ -525,10 +531,10 @@ fun TransactionItemRow(
                                 .background(Color(0xFFD4E157), CircleShape)
                         )
                         Spacer(modifier = Modifier.width(6.dp))
-                        Text("Perlu ditinjau", color = TextDarkSecondary, fontSize = 12.sp)
+                        Text("Perlu ditinjau", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 12.sp)
                     } else {
-        Text(transaction.categoryName, color = TextDarkSecondary, fontSize = 12.sp)
-        Spacer(modifier = Modifier.width(8.dp))
+                        Text(transaction.categoryName, color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 12.sp)
+                        Spacer(modifier = Modifier.width(8.dp))
                         if (transaction.isAutoParsed) {
                             Box(
                                 modifier = Modifier
@@ -540,10 +546,10 @@ fun TransactionItemRow(
                         } else {
                             Box(
                                 modifier = Modifier
-                                    .background(BadgeManualBg, RoundedCornerShape(6.dp))
+                                    .background(MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(6.dp))
                                     .padding(horizontal = 6.dp, vertical = 2.dp)
                             ) {
-                                Text("manual", color = BadgeManualText, fontSize = 10.sp, fontWeight = FontWeight.Medium)
+                                Text("manual", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 10.sp, fontWeight = FontWeight.Medium)
                             }
                         }
                     }
@@ -552,12 +558,10 @@ fun TransactionItemRow(
         }
 
         Column(horizontalAlignment = Alignment.End) {
-            val amountColor = if (transaction.type == TransactionType.INCOME) IncomeCyan else TextDarkPrimary
+            val amountColor = if (transaction.type == TransactionType.INCOME) IncomeCyan else MaterialTheme.colorScheme.onSurface
             val amountPrefix = if (transaction.type == TransactionType.INCOME) "+Rp " else "-Rp "
-            val formattedAmt = formatRupiah(transaction.amount).replace("Rp ", "")
-
             Text(
-                text = amountPrefix + formattedAmt,
+                text = "$amountPrefix${formatRupiah(transaction.amount).replace("Rp ", "")}",
                 color = amountColor,
                 fontSize = 15.sp,
                 fontWeight = FontWeight.Bold
@@ -565,7 +569,7 @@ fun TransactionItemRow(
             Spacer(modifier = Modifier.height(2.dp))
             Text(
                 text = transaction.dateFormatted,
-                color = TextDarkMuted,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
                 fontSize = 11.sp
             )
         }

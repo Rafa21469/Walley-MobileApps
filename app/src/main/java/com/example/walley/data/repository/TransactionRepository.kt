@@ -2,6 +2,7 @@ package com.example.walley.data.repository
 
 import android.content.Context
 import com.example.walley.data.local.WalleySQLiteHelper
+import com.example.walley.data.local.entity.CategoryBudgetEntity
 import com.example.walley.data.local.entity.MerchantMappingEntity
 import com.example.walley.data.local.entity.TransactionEntity
 import com.example.walley.data.sync.CloudSyncRepository
@@ -21,6 +22,7 @@ class TransactionRepository(context: Context) {
     private val budgetAlerts = BudgetAlertManager.getInstance(context)
 
     val allTransactions: StateFlow<List<TransactionEntity>> = helper.transactionsFlow
+    val categoryBudgets: StateFlow<List<CategoryBudgetEntity>> = helper.categoryBudgetsFlow
 
     suspend fun ensureLoaded() = withContext(Dispatchers.IO) {
         helper.ensureLoaded()
@@ -38,6 +40,16 @@ class TransactionRepository(context: Context) {
     suspend fun deleteTransaction(id: String) = withContext(Dispatchers.IO) {
         helper.deleteTransaction(id)
         cloudSync.deleteTransactionAsync(id)
+    }
+
+    suspend fun saveCategoryBudget(categoryName: String, limitAmount: Double) = withContext(Dispatchers.IO) {
+        helper.insertOrUpdateCategoryBudget(categoryName, limitAmount)
+        cloudSync.pushCategoryBudgetAsync(categoryName, limitAmount)
+    }
+
+    suspend fun deleteCategoryBudget(categoryName: String) = withContext(Dispatchers.IO) {
+        helper.deleteCategoryBudget(categoryName)
+        cloudSync.deleteCategoryBudgetAsync(categoryName)
     }
 
     suspend fun saveMerchantCategoryMapping(merchantName: String, categoryId: String, categoryName: String) =

@@ -43,7 +43,9 @@ class AppPreferences(context: Context) {
             .filterKeys { it.startsWith(KEY_BUDGET_CATEGORY_PREFIX) }
             .mapNotNull { (key, value) ->
                 val amount = (value as? Long) ?: return@mapNotNull null
-                key.removePrefix(KEY_BUDGET_CATEGORY_PREFIX) to amount.toDouble()
+                val name = key.removePrefix(KEY_BUDGET_CATEGORY_PREFIX)
+                if (name.trim().equals("Makan & Minum", ignoreCase = true)) return@mapNotNull null
+                name to amount.toDouble()
             }
             .toMap()
         return BudgetLimits(monthlyLimit = monthly, categoryLimits = categories)
@@ -59,6 +61,19 @@ class AppPreferences(context: Context) {
         editor.apply()
     }
 
+    fun getLastAccountUid(): String? =
+        prefs.getString(KEY_LAST_ACCOUNT_UID, null)?.takeIf { it.isNotBlank() }
+
+    fun setLastAccountUid(uid: String?) {
+        val editor = prefs.edit()
+        if (uid.isNullOrBlank()) {
+            editor.remove(KEY_LAST_ACCOUNT_UID)
+        } else {
+            editor.putString(KEY_LAST_ACCOUNT_UID, uid)
+        }
+        editor.apply()
+    }
+
     /** Kunci peringatan anggaran yang sudah terkirim (format "yyyy-MM|cakupan|level"). */
     fun getSentBudgetAlertKeys(): Set<String> =
         prefs.getStringSet(KEY_BUDGET_ALERTS_SENT, emptySet())?.toSet() ?: emptySet()
@@ -68,7 +83,6 @@ class AppPreferences(context: Context) {
         val kept = getSentBudgetAlertKeys().filter { it.startsWith("$monthKey|") }.toSet()
         prefs.edit().putStringSet(KEY_BUDGET_ALERTS_SENT, kept + keys).apply()
     }
-
     companion object {
         private const val KEY_BUDGET_ALERTS_SENT = "budget_alerts_sent"
         private const val KEY_BUDGET_MONTHLY = "budget_limit_monthly"
@@ -77,5 +91,6 @@ class AppPreferences(context: Context) {
         private const val KEY_ONBOARDING_COMPLETED = "onboarding_completed"
         private const val KEY_STORAGE_MODE = "storage_mode"
         private const val KEY_LAST_SYNC_TIMESTAMP = "last_sync_timestamp"
+        private const val KEY_LAST_ACCOUNT_UID = "last_account_uid"
     }
 }

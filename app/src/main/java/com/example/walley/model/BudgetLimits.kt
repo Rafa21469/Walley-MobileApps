@@ -31,7 +31,6 @@ object BudgetDefaults {
     const val MONTHLY_LIMIT = 3_000_000.0
 
     val CATEGORY_LIMITS: List<Pair<String, Double>> = listOf(
-        "Makan & Minum" to 1_000_000.0,
         "Transport" to 500_000.0,
         "Belanja" to 800_000.0,
         "Hiburan" to 300_000.0

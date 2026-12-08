@@ -111,6 +111,14 @@ class AuthViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    fun logout() {
+        viewModelScope.launch {
+            _errorMessage.value = null
+            prefs.setOnboardingCompleted(false)
+            authRepository.signOut()
+        }
+    }
+
     fun clearError() {
         _errorMessage.value = null
     }

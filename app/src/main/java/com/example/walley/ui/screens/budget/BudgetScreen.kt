@@ -48,6 +48,17 @@ data class CategoryBudget(
     val forecast: ForecastResult
 )
 
+fun formatPercentage(pct: Float): String {
+    if (pct <= 0f) return "0%"
+    val pctVal = pct * 100
+    return if (pctVal > 0f && pctVal < 1f) "< 1%" else "${pctVal.toInt()}%"
+}
+
+private fun normalizeBudgetCategory(categoryName: String): String {
+    val trimmed = categoryName.trim()
+    return if (trimmed.equals("Makan & Minum", ignoreCase = true)) "Belanja" else trimmed
+}
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun BudgetScreen(
@@ -77,7 +88,7 @@ fun BudgetScreen(
 
     val expenseByCategory = remember(expenses) {
         expenses
-            .groupBy { it.categoryName }
+            .groupBy { normalizeBudgetCategory(it.categoryName) }
             .mapValues { (_, list) -> list.sumOf { it.amount } }
     }
 
@@ -103,7 +114,7 @@ fun BudgetScreen(
     }
 
     val categoryBudgets = remember(expenses, budgetLimits, nowMillis, firstDataMillis) {
-        val byCategory = expenses.groupBy { it.categoryName }
+        val byCategory = expenses.groupBy { normalizeBudgetCategory(it.categoryName) }
         budgetLimits.effectiveCategories().map { (name, limit) ->
             val list = byCategory[name].orEmpty()
             val spent = list.sumOf { it.amount }
@@ -128,24 +139,24 @@ fun BudgetScreen(
     }
 
     Scaffold(
+        containerColor = MaterialTheme.colorScheme.background,
         topBar = {
             TopAppBar(
                 title = {
                     Column {
-                        Text("Anggaran Bulanan", color = TextDarkPrimary, fontSize = 18.sp, fontWeight = FontWeight.Bold)
-                        Text(monthLabel, color = TextDarkMuted, fontSize = 12.sp, lineHeight = 16.sp)
+                        Text("Anggaran Bulanan", color = MaterialTheme.colorScheme.onBackground, fontSize = 18.sp, fontWeight = FontWeight.Bold)
+                        Text(monthLabel, color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 12.sp, lineHeight = 16.sp)
                     }
                 },
-                colors = TopAppBarDefaults.topAppBarColors(containerColor = WalleyLightBackground)
+                colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.background)
             )
-        },
-        containerColor = WalleyLightBackground
+        }
     ) { paddingValues ->
         LazyColumn(
             modifier = Modifier
                 .fillMaxSize()
                 .padding(paddingValues)
-                .background(WalleyLightBackground),
+                .background(MaterialTheme.colorScheme.background),
             contentPadding = PaddingValues(16.dp),
             verticalArrangement = Arrangement.spacedBy(16.dp)
         ) {
@@ -163,7 +174,7 @@ fun BudgetScreen(
             item {
                 Text(
                     text = "Anggaran per kategori",
-                    color = TextDarkPrimary,
+                    color = MaterialTheme.colorScheme.onBackground,
                     fontSize = 16.sp,
                     fontWeight = FontWeight.Bold,
                     modifier = Modifier.padding(top = 4.dp)

@@ -4,6 +4,7 @@ import android.content.Context
 import android.util.Log
 import com.example.walley.data.local.AppPreferences
 import com.example.walley.data.local.WalleySQLiteHelper
+import com.example.walley.data.local.entity.CategoryBudgetEntity
 import com.example.walley.data.local.entity.MerchantMappingEntity
 import com.example.walley.data.local.entity.TransactionEntity
 import com.example.walley.model.StorageMode
@@ -63,19 +64,36 @@ class CloudSyncRepository private constructor(context: Context) {
         return activeUid ?: runCatching { FirebaseAuth.getInstance().currentUser?.uid }.getOrNull()
     }
 
+    suspend fun clearLocalUserData() = withContext(Dispatchers.IO) {
+        sqliteHelper.clearUserDataAndResetDefaults()
+        prefs.setLastAccountUid(null)
+        prefs.setLastSyncTimestamp(0L)
+    }
+
     suspend fun startSyncForUser(uid: String) = withContext(Dispatchers.IO) {
         val firestore = getFirestoreOrNull() ?: run {
             _syncState.value = SyncState.Error("Firebase belum dikonfigurasi")
             return@withContext
         }
 
+        // Jika berpindah ke akun Google yang berbeda dari pemilik data lokal sebelumnya,
+        // bersihkan data lokal terlebih dahulu agar data akun lama tidak tercampur ke akun baru.
+        val previousUid = prefs.getLastAccountUid()
+        val isSwitchingAccount = previousUid != null && previousUid != uid
+        if (isSwitchingAccount) {
+            stopRealtimeSync(markLocalOnly = false)
+            sqliteHelper.clearUserDataAndResetDefaults()
+        }
+
         activeUid = uid
+        prefs.setLastAccountUid(uid)
         _syncState.value = SyncState.Syncing
 
         try {
             val userDoc = firestore.collection(COLLECTION_USERS).document(uid)
             val txCollection = userDoc.collection(COLLECTION_TRANSACTIONS)
             val mappingCollection = userDoc.collection(COLLECTION_MERCHANT_MAPPINGS)
+            val budgetCollection = userDoc.collection(COLLECTION_CATEGORY_BUDGETS)
 
             // 1. Pull remote transactions & merge into local SQLite
             val remoteTxSnapshot = txCollection.get().await()
@@ -87,8 +105,9 @@ class CloudSyncRepository private constructor(context: Context) {
             }
 
             // 2. Push any local-only transactions to Firestore so history from Local mode is preserved
+            //    (skipped if we just switched accounts and cleared local data)
             val localTxs = sqliteHelper.getAllTransactionsSnapshot()
-            val localOnlyTxs = localTxs.filter { it.id !in remoteTxIds }
+            val localOnlyTxs = if (isSwitchingAccount) emptyList() else localTxs.filter { it.id !in remoteTxIds }
             localOnlyTxs.chunked(FIRESTORE_BATCH_LIMIT).forEach { chunk ->
                 val batch = firestore.batch()
                 chunk.forEach { tx ->
@@ -107,7 +126,7 @@ class CloudSyncRepository private constructor(context: Context) {
             }
 
             val localMappings = sqliteHelper.getAllMerchantMappingsSnapshot()
-            val localOnlyMappings = localMappings.filter { it.merchantNameNormalized !in remoteMappingKeys }
+            val localOnlyMappings = if (isSwitchingAccount) emptyList() else localMappings.filter { it.merchantNameNormalized !in remoteMappingKeys }
             localOnlyMappings.chunked(FIRESTORE_BATCH_LIMIT).forEach { chunk ->
                 val batch = firestore.batch()
                 chunk.forEach { mapping ->
@@ -117,7 +136,24 @@ class CloudSyncRepository private constructor(context: Context) {
                 batch.commit().await()
             }
 
-            // 4. Attach real-time listener for ongoing multi-device sync
+            // 4. Pull or initialize category budgets per user
+            val remoteBudgetsSnapshot = budgetCollection.get().await()
+            val remoteBudgets = remoteBudgetsSnapshot.documents.mapNotNull { it.toCategoryBudgetEntity() }
+            if (remoteBudgets.isNotEmpty()) {
+                sqliteHelper.replaceCategoryBudgets(remoteBudgets)
+            } else {
+                val localBudgets = sqliteHelper.getAllCategoryBudgetsSnapshot()
+                localBudgets.chunked(FIRESTORE_BATCH_LIMIT).forEach { chunk ->
+                    val batch = firestore.batch()
+                    chunk.forEach { budget ->
+                        val docId = hashKey(budget.categoryName.lowercase().trim())
+                        batch.set(budgetCollection.document(docId), budget.toFirestoreMap(), SetOptions.merge())
+                    }
+                    batch.commit().await()
+                }
+            }
+
+            // 5. Attach real-time listener for ongoing multi-device sync
             attachRealtimeListener(firestore, uid)
 
             val now = System.currentTimeMillis()
@@ -240,6 +276,43 @@ class CloudSyncRepository private constructor(context: Context) {
         }
     }
 
+    fun pushCategoryBudgetAsync(categoryName: String, limitAmount: Double) {
+        val uid = currentAuthenticatedUid() ?: return
+        val firestore = getFirestoreOrNull() ?: return
+        val budget = CategoryBudgetEntity(categoryName = categoryName, limitAmount = limitAmount)
+        syncScope.launch {
+            try {
+                val docId = hashKey(categoryName.lowercase().trim())
+                firestore.collection(COLLECTION_USERS)
+                    .document(uid)
+                    .collection(COLLECTION_CATEGORY_BUDGETS)
+                    .document(docId)
+                    .set(budget.toFirestoreMap(), SetOptions.merge())
+                    .await()
+            } catch (e: Throwable) {
+                Log.w(TAG, "Gagal push anggaran kategori $categoryName: ${e.message}")
+            }
+        }
+    }
+
+    fun deleteCategoryBudgetAsync(categoryName: String) {
+        val uid = currentAuthenticatedUid() ?: return
+        val firestore = getFirestoreOrNull() ?: return
+        syncScope.launch {
+            try {
+                val docId = hashKey(categoryName.lowercase().trim())
+                firestore.collection(COLLECTION_USERS)
+                    .document(uid)
+                    .collection(COLLECTION_CATEGORY_BUDGETS)
+                    .document(docId)
+                    .delete()
+                    .await()
+            } catch (e: Throwable) {
+                Log.w(TAG, "Gagal hapus anggaran kategori $categoryName di cloud: ${e.message}")
+            }
+        }
+    }
+
     private fun TransactionEntity.toFirestoreMap(): Map<String, Any?> = mapOf(
         "id" to id,
         "merchant" to merchant,
@@ -307,6 +380,21 @@ class CloudSyncRepository private constructor(context: Context) {
         )
     }
 
+    private fun CategoryBudgetEntity.toFirestoreMap(): Map<String, Any?> = mapOf(
+        "categoryName" to categoryName,
+        "limitAmount" to limitAmount,
+        "updatedAt" to System.currentTimeMillis()
+    )
+
+    private fun DocumentSnapshot.toCategoryBudgetEntity(): CategoryBudgetEntity? {
+        val name = getString("categoryName") ?: return null
+        val limit = getDouble("limitAmount") ?: return null
+        return CategoryBudgetEntity(
+            categoryName = name,
+            limitAmount = limit
+        )
+    }
+
     private fun hashKey(input: String): String {
         val digest = MessageDigest.getInstance("SHA-256").digest(input.toByteArray(Charsets.UTF_8))
         return digest.joinToString("") { "%02x".format(it) }.take(32)
@@ -317,6 +405,7 @@ class CloudSyncRepository private constructor(context: Context) {
         private const val COLLECTION_USERS = "users"
         private const val COLLECTION_TRANSACTIONS = "transactions"
         private const val COLLECTION_MERCHANT_MAPPINGS = "merchant_mappings"
+        private const val COLLECTION_CATEGORY_BUDGETS = "category_budgets"
         private const val FIRESTORE_BATCH_LIMIT = 400
 
         @Volatile
