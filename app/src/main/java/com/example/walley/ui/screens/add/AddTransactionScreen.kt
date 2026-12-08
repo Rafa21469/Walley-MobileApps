@@ -21,14 +21,23 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.walley.model.Category
 import com.example.walley.model.TransactionType
+import com.example.walley.ui.components.TransactionDateTimeField
 import com.example.walley.ui.components.WalleyIcons
 import com.example.walley.ui.theme.*
+import com.example.walley.util.TransactionDateTime
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun AddTransactionScreen(
     onBack: () -> Unit,
-    onSaveTransaction: (merchant: String, amount: Double, type: TransactionType, categoryName: String, note: String) -> Unit
+    onSaveTransaction: (
+        merchant: String,
+        amount: Double,
+        type: TransactionType,
+        categoryName: String,
+        note: String,
+        timestamp: Long
+    ) -> Unit
 ) {
     var merchant by remember { mutableStateOf("") }
     var amountText by remember { mutableStateOf("") }
@@ -36,6 +45,9 @@ fun AddTransactionScreen(
     var selectedType by remember { mutableStateOf(TransactionType.EXPENSE) }
     var note by remember { mutableStateOf("") }
     var amountError by remember { mutableStateOf<String?>(null) }
+    // Bawaan: waktu saat form dibuka (perilaku lama); bisa diganti lewat pemilih tanggal & jam.
+    var selectedTimestamp by remember { mutableStateOf(System.currentTimeMillis()) }
+    var dateTimeError by remember { mutableStateOf<String?>(null) }
 
     Scaffold(
         topBar = {
@@ -68,10 +80,14 @@ fun AddTransactionScreen(
                             amountError = "Masukkan nominal yang valid (lebih dari 0)"
                             return@Button
                         }
+                        if (TransactionDateTime.isInFuture(selectedTimestamp, System.currentTimeMillis())) {
+                            dateTimeError = TransactionDateTime.FUTURE_ERROR
+                            return@Button
+                        }
                         val finalMerchant = merchant.trim().ifBlank {
                             if (selectedType == TransactionType.INCOME) "Pemasukan Manual" else selectedCategory
                         }
-                        onSaveTransaction(finalMerchant, parsedAmount, selectedType, selectedCategory, note)
+                        onSaveTransaction(finalMerchant, parsedAmount, selectedType, selectedCategory, note, selectedTimestamp)
                     },
                     colors = ButtonDefaults.buttonColors(containerColor = WalleyDarkNavy, contentColor = Color.White),
                     shape = RoundedCornerShape(12.dp),
@@ -230,6 +246,18 @@ fun AddTransactionScreen(
 
             Spacer(modifier = Modifier.height(16.dp))
 
+            // Tanggal & jam (bawaan: sekarang)
+            TransactionDateTimeField(
+                timestamp = selectedTimestamp,
+                onTimestampChange = {
+                    selectedTimestamp = it
+                    dateTimeError = null
+                },
+                errorText = dateTimeError
+            )
+
+            Spacer(modifier = Modifier.height(16.dp))
+
             // Catatan
             Text("Catatan (Opsional)", color = TextDarkSecondary, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
             Spacer(modifier = Modifier.height(6.dp))
@@ -258,6 +286,6 @@ fun AddTransactionScreen(
 @Composable
 fun AddTransactionScreenPreview() {
     WalleyTheme {
-        AddTransactionScreen(onBack = {}, onSaveTransaction = { _, _, _, _, _ -> })
+        AddTransactionScreen(onBack = {}, onSaveTransaction = { _, _, _, _, _, _ -> })
     }
 }

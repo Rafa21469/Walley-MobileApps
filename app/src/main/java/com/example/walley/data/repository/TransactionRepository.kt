@@ -5,6 +5,7 @@ import com.example.walley.data.local.WalleySQLiteHelper
 import com.example.walley.data.local.entity.MerchantMappingEntity
 import com.example.walley.data.local.entity.TransactionEntity
 import com.example.walley.data.sync.CloudSyncRepository
+import com.example.walley.notification.BudgetAlertManager
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.withContext
@@ -17,6 +18,7 @@ import kotlinx.coroutines.withContext
 class TransactionRepository(context: Context) {
     private val helper = WalleySQLiteHelper.getInstance(context)
     private val cloudSync = CloudSyncRepository.getInstance(context)
+    private val budgetAlerts = BudgetAlertManager.getInstance(context)
 
     val allTransactions: StateFlow<List<TransactionEntity>> = helper.transactionsFlow
 
@@ -27,6 +29,10 @@ class TransactionRepository(context: Context) {
     suspend fun insertTransaction(transaction: TransactionEntity) = withContext(Dispatchers.IO) {
         helper.insertTransaction(transaction)
         cloudSync.pushTransactionAsync(transaction)
+        // Periksa batas anggaran setelah pengeluaran tersimpan (tidak pernah melempar error).
+        if (transaction.type == "EXPENSE") {
+            budgetAlerts.checkAndNotify()
+        }
     }
 
     suspend fun deleteTransaction(id: String) = withContext(Dispatchers.IO) {

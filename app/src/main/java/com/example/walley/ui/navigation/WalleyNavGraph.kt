@@ -208,13 +208,14 @@ fun WalleyMainApp() {
             ) {
                 AddTransactionScreen(
                     onBack = { navController.popBackStack() },
-                    onSaveTransaction = { merchant, amount, type, categoryName, note ->
+                    onSaveTransaction = { merchant, amount, type, categoryName, note, timestamp ->
                         transactionsViewModel.addManualTransaction(
                             merchant = merchant,
                             amount = amount,
                             type = type,
                             categoryName = categoryName,
-                            note = note
+                            note = note,
+                            timestamp = timestamp
                         )
                         navController.popBackStack()
                     }

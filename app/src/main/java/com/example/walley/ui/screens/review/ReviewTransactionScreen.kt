@@ -24,8 +24,10 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import com.example.walley.R
 import com.example.walley.model.Category
 import com.example.walley.model.TransactionType
+import com.example.walley.ui.components.TransactionDateTimeField
 import com.example.walley.ui.screens.transactions.TransactionsViewModel
 import com.example.walley.ui.theme.*
+import com.example.walley.util.TransactionDateTime
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -53,12 +55,13 @@ fun ReviewTransactionScreen(
     var selectedType by remember(tx?.id) { mutableStateOf(tx?.type ?: TransactionType.EXPENSE) }
     var note by remember(tx?.id) { mutableStateOf(tx?.note ?: "") }
     var amountError by remember { mutableStateOf<String?>(null) }
+    // Tanggal & jam yang bisa diubah; jika tidak disentuh, timestamp lama disimpan apa adanya.
+    var selectedTimestamp by remember(tx?.id) {
+        mutableStateOf(tx?.timestamp?.takeIf { it > 0L } ?: System.currentTimeMillis())
+    }
+    var dateTimeError by remember { mutableStateOf<String?>(null) }
 
     val localeId = remember { Locale("id", "ID") }
-    val dateLabel = remember(tx?.timestamp) {
-        val ts = tx?.timestamp?.takeIf { it > 0L } ?: System.currentTimeMillis()
-        SimpleDateFormat("EEE, dd MMM yyyy", localeId).format(Date(ts))
-    }
     val timeLabel = remember(tx?.timestamp) {
         val ts = tx?.timestamp?.takeIf { it > 0L } ?: System.currentTimeMillis()
         SimpleDateFormat("HH.mm", localeId).format(Date(ts))
@@ -120,6 +123,10 @@ fun ReviewTransactionScreen(
                                 amountError = "Masukkan nominal yang valid"
                                 return@Button
                             }
+                            if (TransactionDateTime.isInFuture(selectedTimestamp, System.currentTimeMillis())) {
+                                dateTimeError = TransactionDateTime.FUTURE_ERROR
+                                return@Button
+                            }
                             if (tx != null) {
                                 viewModel.updateTransaction(
                                     id = tx.id,
@@ -127,7 +134,8 @@ fun ReviewTransactionScreen(
                                     amount = parsedAmount,
                                     type = selectedType,
                                     categoryName = selectedCategory,
-                                    note = note
+                                    note = note,
+                                    timestamp = selectedTimestamp
                                 )
                             }
                             onSaveCorrection()
@@ -324,34 +332,15 @@ fun ReviewTransactionScreen(
 
             Spacer(modifier = Modifier.height(20.dp))
 
-            // Tanggal & jam
-            Text("Tanggal & jam", color = TextDarkSecondary, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
-            Spacer(modifier = Modifier.height(6.dp))
-            Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                Card(
-                    colors = CardDefaults.cardColors(containerColor = WalleyCardWhite),
-                    shape = RoundedCornerShape(12.dp),
-                    modifier = Modifier.weight(1f).border(1.dp, WalleyCardBorder, RoundedCornerShape(12.dp))
-                ) {
-                    Row(modifier = Modifier.padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
-                        Icon(painter = painterResource(R.drawable.ic_calendar), contentDescription = null, modifier = Modifier.size(16.dp), tint = TextDarkPrimary)
-                        Spacer(modifier = Modifier.width(8.dp))
-                        Text(dateLabel, color = TextDarkPrimary, fontSize = 13.sp, fontWeight = FontWeight.Medium)
-                    }
-                }
-
-                Card(
-                    colors = CardDefaults.cardColors(containerColor = WalleyCardWhite),
-                    shape = RoundedCornerShape(12.dp),
-                    modifier = Modifier.weight(1f).border(1.dp, WalleyCardBorder, RoundedCornerShape(12.dp))
-                ) {
-                    Row(modifier = Modifier.padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
-                        Icon(painter = painterResource(R.drawable.ic_clock), contentDescription = null, modifier = Modifier.size(16.dp), tint = TextDarkPrimary)
-                        Spacer(modifier = Modifier.width(8.dp))
-                        Text(timeLabel, color = TextDarkPrimary, fontSize = 13.sp, fontWeight = FontWeight.Medium)
-                    }
-                }
-            }
+            // Tanggal & jam (bisa diubah)
+            TransactionDateTimeField(
+                timestamp = selectedTimestamp,
+                onTimestampChange = {
+                    selectedTimestamp = it
+                    dateTimeError = null
+                },
+                errorText = dateTimeError
+            )
 
             Spacer(modifier = Modifier.height(20.dp))
 

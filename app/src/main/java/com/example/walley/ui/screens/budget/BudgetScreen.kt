@@ -1,30 +1,51 @@
 package com.example.walley.ui.screens.budget
 
+import androidx.annotation.DrawableRes
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicText
+import androidx.compose.foundation.text.TextAutoSize
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.viewmodel.compose.viewModel
+import com.example.walley.R
 import com.example.walley.model.TransactionType
 import com.example.walley.ui.screens.transactions.TransactionsViewModel
 import com.example.walley.ui.screens.transactions.formatRupiah
 import com.example.walley.ui.theme.*
+import com.example.walley.util.BudgetForecast
+import com.example.walley.util.BudgetLevel
+import com.example.walley.util.BudgetState
+import com.example.walley.util.BudgetStatus
+import com.example.walley.util.ExpenseEntry
+import com.example.walley.util.ForecastOutlook
+import com.example.walley.util.ForecastResult
+import java.text.SimpleDateFormat
+import java.util.Calendar
+import java.util.Locale
 
 data class CategoryBudget(
     val categoryName: String,
     val spent: Double,
-    val limit: Double
+    val limit: Double,
+    val state: BudgetState,
+    val forecast: ForecastResult
 )
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -32,160 +53,544 @@ data class CategoryBudget(
 fun BudgetScreen(
     viewModel: TransactionsViewModel = viewModel()
 ) {
-    val transactions by viewModel.transactionsState.collectAsState()
+    val allTransactions by viewModel.transactionsState.collectAsState()
 
-    val expenseByCategory = remember(transactions) {
-        transactions
-            .filter { it.type == TransactionType.EXPENSE }
+    // Waktu acuan proyeksi; dihitung ulang setiap kali data transaksi berubah.
+    val nowMillis = remember(allTransactions) { System.currentTimeMillis() }
+
+    // Anggaran bulanan: hanya transaksi bulan berjalan (pola filter sama dengan halaman Transaksi).
+    val transactions = remember(allTransactions, nowMillis) {
+        val now = Calendar.getInstance().apply { timeInMillis = nowMillis }
+        val targetYear = now.get(Calendar.YEAR)
+        val targetMonth = now.get(Calendar.MONTH)
+        allTransactions.filter { tx ->
+            if (tx.timestamp <= 0L) {
+                true
+            } else {
+                val cal = Calendar.getInstance().apply { timeInMillis = tx.timestamp }
+                cal.get(Calendar.YEAR) == targetYear && cal.get(Calendar.MONTH) == targetMonth
+            }
+        }
+    }
+
+    val expenses = remember(transactions) { transactions.filter { it.type == TransactionType.EXPENSE } }
+
+    val expenseByCategory = remember(expenses) {
+        expenses
             .groupBy { it.categoryName }
             .mapValues { (_, list) -> list.sumOf { it.amount } }
     }
 
-    val totalLimit = 3000000.0
-    val totalSpent = remember(expenseByCategory) { expenseByCategory.values.sum() }
-    val totalPct = if (totalLimit > 0) (totalSpent / totalLimit).toFloat() else 0f
+    // Transaksi pertama pengguna (semua jenis): untuk pengguna baru, pola dihitung sejak tanggal itu.
+    val firstDataMillis = remember(allTransactions) {
+        allTransactions.map { it.timestamp }.filter { it > 0L }.minOrNull()
+    }
 
-    val categoryBudgets = remember(expenseByCategory) {
-        listOf(
-            CategoryBudget("Makan & Minum", expenseByCategory["Makan & Minum"] ?: 0.0, 1400000.0),
-            CategoryBudget("Belanja", expenseByCategory["Belanja"] ?: 0.0, 800000.0),
-            CategoryBudget("Transport", expenseByCategory["Transport"] ?: 0.0, 500000.0),
-            CategoryBudget("Hiburan", expenseByCategory["Hiburan"] ?: 0.0, 300000.0)
+    // Batas anggaran: nilai yang diatur pengguna, atau nilai bawaan bersama (BudgetDefaults).
+    // Sumber yang sama dipakai Ringkasan, Transaksi, dan notifikasi anggaran.
+    val budgetLimits by viewModel.budgetLimits.collectAsState()
+    val totalLimit = budgetLimits.effectiveMonthly()
+    val totalSpent = remember(expenseByCategory) { expenseByCategory.values.sum() }
+    val totalState = BudgetStatus.of(totalSpent, totalLimit)
+
+    val totalForecast = remember(expenses, totalLimit, nowMillis, firstDataMillis) {
+        BudgetForecast.compute(
+            entries = expenses.map { ExpenseEntry(it.amount, it.timestamp) },
+            limit = totalLimit,
+            nowMillis = nowMillis,
+            firstDataMillis = firstDataMillis
         )
+    }
+
+    val categoryBudgets = remember(expenses, budgetLimits, nowMillis, firstDataMillis) {
+        val byCategory = expenses.groupBy { it.categoryName }
+        budgetLimits.effectiveCategories().map { (name, limit) ->
+            val list = byCategory[name].orEmpty()
+            val spent = list.sumOf { it.amount }
+            CategoryBudget(
+                categoryName = name,
+                spent = spent,
+                limit = limit,
+                state = BudgetStatus.of(spent, limit),
+                // Proyeksi kategori memakai batas kategori itu sendiri sebagai acuan.
+                forecast = BudgetForecast.compute(
+                    entries = list.map { ExpenseEntry(it.amount, it.timestamp) },
+                    limit = limit,
+                    nowMillis = nowMillis,
+                    firstDataMillis = firstDataMillis
+                )
+            )
+        }
+    }
+
+    val monthLabel = remember(nowMillis) {
+        SimpleDateFormat("MMMM yyyy", Locale("id", "ID")).format(nowMillis)
     }
 
     Scaffold(
         topBar = {
             TopAppBar(
-                title = { Text("Anggaran Bulanan", color = TextDarkPrimary, fontSize = 18.sp, fontWeight = FontWeight.Bold) },
+                title = {
+                    Column {
+                        Text("Anggaran Bulanan", color = TextDarkPrimary, fontSize = 18.sp, fontWeight = FontWeight.Bold)
+                        Text(monthLabel, color = TextDarkMuted, fontSize = 12.sp, lineHeight = 16.sp)
+                    }
+                },
                 colors = TopAppBarDefaults.topAppBarColors(containerColor = WalleyLightBackground)
             )
-        }
+        },
+        containerColor = WalleyLightBackground
     ) { paddingValues ->
         LazyColumn(
             modifier = Modifier
                 .fillMaxSize()
                 .padding(paddingValues)
-                .background(WalleyLightBackground)
-                .padding(16.dp),
+                .background(WalleyLightBackground),
+            contentPadding = PaddingValues(16.dp),
             verticalArrangement = Arrangement.spacedBy(16.dp)
         ) {
-            // Overall Budget Header
-            item {
-                Card(
-                    colors = CardDefaults.cardColors(containerColor = WalleyDarkNavy),
-                    shape = RoundedCornerShape(16.dp),
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Column(modifier = Modifier.padding(20.dp)) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Text("Total Anggaran Bulanan", color = Color.White.copy(alpha = 0.7f), fontSize = 13.sp)
-                            if (totalPct >= 0.8f) {
-                                Box(
-                                    modifier = Modifier
-                                        .background(BadgeReviewBg, RoundedCornerShape(6.dp))
-                                        .padding(horizontal = 8.dp, vertical = 3.dp)
-                                ) {
-                                    Text("Hampir Habis", color = BadgeReviewText, fontSize = 11.sp, fontWeight = FontWeight.Bold)
-                                }
-                            }
-                        }
+            // Sorotan utama: sisa anggaran bulan ini dan jatah aman hari ini.
+            item { BudgetHeroCard(totalState, totalForecast) }
 
-                        Spacer(modifier = Modifier.height(6.dp))
-
-                        Text(
-                            text = "${formatRupiah(totalSpent)} / ${formatRupiah(totalLimit)}",
-                            color = Color.White,
-                            fontSize = 20.sp,
-                            fontWeight = FontWeight.Bold
-                        )
-
-                        Spacer(modifier = Modifier.height(12.dp))
-
-                        LinearProgressIndicator(
-                            progress = { totalPct.coerceIn(0f, 1f) },
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .height(8.dp)
-                                .clip(RoundedCornerShape(4.dp)),
-                            color = if (totalPct >= 0.8f) ExpenseRed else WalleyCyan,
-                            trackColor = Color(0xFF1E2D42)
-                        )
-
-                        Spacer(modifier = Modifier.height(8.dp))
-
-                        Text(
-                            text = "Terpakai ${(totalPct * 100).toInt()}% dari batas bulanan Anda.",
-                            color = Color.White.copy(alpha = 0.7f),
-                            fontSize = 12.sp
-                        )
-                    }
-                }
+            // Insight perkiraan akhir bulan (tidak ditampilkan jika anggaran sudah terlampaui:
+            // kartu utama sudah menyampaikannya).
+            if (totalForecast.outlook != ForecastOutlook.NO_LIMIT &&
+                totalForecast.outlook != ForecastOutlook.ALREADY_OVER
+            ) {
+                item { ForecastCard(totalForecast, nowMillis) }
             }
 
-            // Category Budgets Header
             item {
                 Text(
-                    text = "Batas Anggaran Per Kategori",
+                    text = "Anggaran per kategori",
                     color = TextDarkPrimary,
-                    fontSize = 15.sp,
-                    fontWeight = FontWeight.Bold
+                    fontSize = 16.sp,
+                    fontWeight = FontWeight.Bold,
+                    modifier = Modifier.padding(top = 4.dp)
                 )
             }
 
-            items(categoryBudgets) { item ->
-                val pct = (item.spent / item.limit).toFloat()
-                val isWarning = pct >= 0.8f
+            item { CategoryBudgetList(categoryBudgets) }
+        }
+    }
+}
 
-                Card(
-                    colors = CardDefaults.cardColors(containerColor = WalleyCardWhite),
-                    shape = RoundedCornerShape(12.dp),
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Column(modifier = Modifier.padding(16.dp)) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Text(item.categoryName, color = TextDarkPrimary, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
-                            if (isWarning) {
-                                Text("${(pct * 100).toInt()}% (Hampir Habis)", color = ExpenseRed, fontSize = 12.sp, fontWeight = FontWeight.Bold)
-                            } else {
-                                Text("${(pct * 100).toInt()}%", color = TextDarkSecondary, fontSize = 12.sp)
-                            }
+/**
+ * Kartu navy utama (gaya kartu header halaman Transaksi): sisa anggaran sebagai angka utama,
+ * progress bar, ringkasan terpakai, dan jatah aman hari ini.
+ */
+@Composable
+@OptIn(ExperimentalLayoutApi::class)
+internal fun BudgetHeroCard(state: BudgetState, forecast: ForecastResult) {
+    val isOver = state.level == BudgetLevel.OVER_LIMIT
+    val onNavyMuted = Color.White.copy(alpha = 0.7f)
+    val onNavyFaint = Color.White.copy(alpha = 0.55f)
+    val navyLine = Color(0xFF1E2D42)
+
+    Card(
+        colors = CardDefaults.cardColors(containerColor = WalleyDarkNavy),
+        shape = RoundedCornerShape(20.dp),
+        modifier = Modifier.fillMaxWidth()
+    ) {
+        Column(modifier = Modifier.padding(20.dp)) {
+            FlowRow(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalArrangement = Arrangement.spacedBy(6.dp),
+                itemVerticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = if (isOver) "Kelebihan pengeluaran" else "Sisa anggaran",
+                    color = onNavyMuted,
+                    fontSize = 13.sp,
+                    lineHeight = 17.sp,
+                    modifier = Modifier.padding(end = 8.dp)
+                )
+                when (state.level) {
+                    BudgetLevel.SAFE -> StatusPill("Aman", Color.White.copy(alpha = 0.08f), WalleyCyan)
+                    BudgetLevel.NEAR_LIMIT -> StatusPill("Hampir habis", BadgeReviewBg, BadgeReviewText)
+                    BudgetLevel.OVER_LIMIT -> StatusPill("Melebihi batas", BadgeReviewBg, ExpenseRed)
+                }
+            }
+
+            Spacer(modifier = Modifier.height(4.dp))
+
+            // Angka utama: ukuran sama dengan angka utama halaman Transaksi (34sp), mengecil otomatis
+            // hanya jika tidak muat (layar sempit / font besar / nominal besar) agar tidak terpotong.
+            BasicText(
+                text = formatRupiah(if (isOver) state.overBy else state.remaining),
+                style = LocalTextStyle.current.merge(
+                    TextStyle(color = Color.White, fontWeight = FontWeight.Bold)
+                ),
+                maxLines = 1,
+                autoSize = TextAutoSize.StepBased(minFontSize = 20.sp, maxFontSize = 34.sp, stepSize = 1.sp)
+            )
+
+            Spacer(modifier = Modifier.height(12.dp))
+
+            LinearProgressIndicator(
+                progress = { state.progress },
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(6.dp)
+                    .clip(RoundedCornerShape(3.dp)),
+                color = levelColor(state.level),
+                trackColor = navyLine
+            )
+
+            Spacer(modifier = Modifier.height(8.dp))
+
+            FlowRow(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalArrangement = Arrangement.spacedBy(2.dp)
+            ) {
+                Text(
+                    text = "${rupiahKept(state.spent)} terpakai dari ${rupiahKept(state.limit)}",
+                    color = onNavyMuted,
+                    fontSize = 12.sp,
+                    lineHeight = 16.sp,
+                    modifier = Modifier.padding(end = 8.dp)
+                )
+                Text(
+                    text = "${state.usedPercent}%",
+                    color = onNavyMuted,
+                    fontSize = 12.sp,
+                    lineHeight = 16.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    softWrap = false
+                )
+            }
+
+            // Jatah aman hari ini: pola baris "Total pemasukan" di kartu header Transaksi.
+            if (forecast.outlook != ForecastOutlook.NO_LIMIT) {
+                Spacer(modifier = Modifier.height(16.dp))
+                HorizontalDivider(color = navyLine)
+                Spacer(modifier = Modifier.height(14.dp))
+
+                val allowance = forecast.dailyAllowance
+                if (allowance == null) {
+                    Text(
+                        "Tidak ada jatah harian tersisa bulan ini",
+                        color = onNavyMuted,
+                        fontSize = 13.sp,
+                        lineHeight = 17.sp
+                    )
+                } else {
+                    FlowRow(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalArrangement = Arrangement.spacedBy(4.dp),
+                        itemVerticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(modifier = Modifier.padding(end = 12.dp)) {
+                            Text("Jatah aman hari ini", color = onNavyMuted, fontSize = 13.sp, lineHeight = 17.sp)
+                            Text(
+                                "untuk ${forecast.daysLeft} hari tersisa",
+                                color = onNavyFaint,
+                                fontSize = 12.sp,
+                                lineHeight = 16.sp
+                            )
                         }
+                        Text(
+                            text = rupiahKept(allowance),
+                            color = IncomeCyan,
+                            fontSize = 18.sp,
+                            lineHeight = 24.sp,
+                            fontWeight = FontWeight.Bold,
+                            softWrap = false
+                        )
+                    }
 
-                        Spacer(modifier = Modifier.height(6.dp))
-
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween
-                        ) {
-                            Text("Terpakai: ${formatRupiah(item.spent)}", color = TextDarkSecondary, fontSize = 12.sp)
-                            Text("Batas: ${formatRupiah(item.limit)}", color = TextDarkMuted, fontSize = 12.sp)
-                        }
-
+                    // Hanya setelah ada belanja hari ini, supaya tidak ada angka kembar dengan jatah.
+                    val remainingToday = forecast.remainingToday
+                    if (forecast.spentToday > 0.0 && remainingToday != null) {
                         Spacer(modifier = Modifier.height(8.dp))
-
-                        LinearProgressIndicator(
-                            progress = { pct.coerceIn(0f, 1f) },
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .height(6.dp)
-                                .clip(RoundedCornerShape(3.dp)),
-                            color = if (isWarning) ExpenseRed else WalleyCyan,
-                            trackColor = Color(0xFFE2E8F0)
+                        Text(
+                            text = buildAnnotatedString {
+                                append("Terpakai hari ini ${rupiahKept(forecast.spentToday)} • ")
+                                withStyle(SpanStyle(color = Color.White, fontWeight = FontWeight.SemiBold)) {
+                                    if (remainingToday >= 0.0) {
+                                        append("sisa$NBSP${rupiahKept(remainingToday)}")
+                                    } else {
+                                        append("terlewati$NBSP${rupiahKept(-remainingToday)}")
+                                    }
+                                }
+                            },
+                            color = onNavyMuted,
+                            fontSize = 12.sp,
+                            lineHeight = 16.sp
                         )
                     }
                 }
             }
         }
     }
+}
+
+/**
+ * Insight "Perkiraan akhir bulan" bergaya item daftar Walley: tile ikon, label, nominal, satu kalimat
+ * berwarna sesuai kondisi. Hanya tampilan; semua angka berasal dari [ForecastResult].
+ */
+@Composable
+internal fun ForecastCard(forecast: ForecastResult, nowMillis: Long) {
+    if (forecast.outlook == ForecastOutlook.NO_LIMIT || forecast.outlook == ForecastOutlook.ALREADY_OVER) return
+
+    val (tileBg, tileFg) = when (forecast.outlook) {
+        ForecastOutlook.PROJECTED_OVER, ForecastOutlook.TIGHT -> BadgeReviewBg to BadgeReviewText
+        ForecastOutlook.ON_TRACK -> IconTileBg to WalleyCyan
+        else -> BadgeManualBg to TextDarkMuted
+    }
+    val projected = forecast.projected
+
+    WalleyBorderCard {
+        Row(modifier = Modifier.padding(16.dp), verticalAlignment = Alignment.Top) {
+            IconTile(R.drawable.ic_calendar, "Perkiraan akhir bulan", tileBg, tileFg)
+            Spacer(modifier = Modifier.width(12.dp))
+            Column(modifier = Modifier.weight(1f)) {
+                Text("Perkiraan akhir bulan", color = TextDarkMuted, fontSize = 12.sp, lineHeight = 16.sp)
+                Spacer(modifier = Modifier.height(2.dp))
+                if (projected == null) {
+                    Text("Belum cukup data", color = TextDarkSecondary, fontSize = 15.sp, lineHeight = 20.sp, fontWeight = FontWeight.SemiBold)
+                    Text(
+                        "Muncul setelah ${BudgetForecast.MIN_TRACKED_DAYS} hari pencatatan",
+                        color = TextDarkMuted,
+                        fontSize = 12.sp,
+                        lineHeight = 16.sp
+                    )
+                } else {
+                    Text(
+                        text = "±$NBSP${rupiahKept(BudgetForecast.roundForDisplay(projected))}",
+                        color = TextDarkPrimary,
+                        fontSize = 16.sp,
+                        lineHeight = 22.sp,
+                        fontWeight = FontWeight.Bold
+                    )
+                    val (message, color) = when (forecast.outlook) {
+                        ForecastOutlook.PROJECTED_OVER ->
+                            "Lebih ${rupiahKept(BudgetForecast.roundForDisplay(projected - forecast.limit))} dari batas" to BadgeReviewText
+                        ForecastOutlook.TIGHT -> "Mendekati batas ${rupiahKept(forecast.limit)}" to BadgeReviewText
+                        else -> "Masih dalam batas ${rupiahKept(forecast.limit)}" to TextDarkSecondary
+                    }
+                    Text(message, color = color, fontSize = 12.sp, lineHeight = 16.sp, fontWeight = FontWeight.Medium)
+
+                    Spacer(modifier = Modifier.height(8.dp))
+                    val note = buildString {
+                        append("Dari rata-rata pengeluaran sejak ${startDateLabel(nowMillis, forecast.startDay)}.")
+                        if (forecast.oneOffCount > 0) {
+                            append(" Transaksi besar ${rupiahKept(forecast.oneOffTotal)} dihitung sekali.")
+                        }
+                    }
+                    Text(note, color = TextDarkMuted, fontSize = 11.sp, lineHeight = 15.sp)
+                }
+            }
+        }
+    }
+}
+
+/** Semua kategori dalam satu kartu, dipisah garis tipis (gaya daftar Ringkasan/Transaksi). */
+@Composable
+internal fun CategoryBudgetList(items: List<CategoryBudget>) {
+    WalleyBorderCard {
+        Column {
+            items.forEachIndexed { index, item ->
+                if (index > 0) {
+                    HorizontalDivider(color = WalleyCardBorder, modifier = Modifier.padding(horizontal = 16.dp))
+                }
+                CategoryBudgetRow(item)
+            }
+        }
+    }
+}
+
+/** Satu baris kategori: ikon, nama + sisa/lebih, "Rp X dari Rp Y" + status, progress bar. */
+@Composable
+@OptIn(ExperimentalLayoutApi::class)
+internal fun CategoryBudgetRow(item: CategoryBudget) {
+    val state = item.state
+    val isOver = state.level == BudgetLevel.OVER_LIMIT
+
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 16.dp, vertical = 14.dp),
+        verticalAlignment = Alignment.Top
+    ) {
+        IconTile(categoryIconFor(item.categoryName), item.categoryName, IconTileBg, WalleyCyan)
+        Spacer(modifier = Modifier.width(12.dp))
+        Column(modifier = Modifier.weight(1f)) {
+            // Nama dan nominal utama sejajar; jika tidak muat, nominal turun utuh (sudah berlabel).
+            FlowRow(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalArrangement = Arrangement.spacedBy(2.dp),
+                itemVerticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    item.categoryName,
+                    color = TextDarkPrimary,
+                    fontSize = 15.sp,
+                    lineHeight = 20.sp,
+                    fontWeight = FontWeight.Bold,
+                    modifier = Modifier.padding(end = 8.dp)
+                )
+                Text(
+                    text = buildAnnotatedString {
+                        withStyle(SpanStyle(color = if (isOver) ExpenseRed else TextDarkMuted, fontSize = 12.sp)) {
+                            append(if (isOver) "Lebih " else "Sisa ")
+                        }
+                        withStyle(
+                            SpanStyle(
+                                color = if (isOver) ExpenseRed else TextDarkPrimary,
+                                fontSize = 14.sp,
+                                fontWeight = FontWeight.Bold
+                            )
+                        ) {
+                            append(rupiahKept(if (isOver) state.overBy else state.remaining))
+                        }
+                    },
+                    lineHeight = 20.sp,
+                    softWrap = false
+                )
+            }
+
+            Spacer(modifier = Modifier.height(2.dp))
+
+            FlowRow(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalArrangement = Arrangement.spacedBy(2.dp),
+                itemVerticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = "${rupiahKept(item.spent)} dari ${rupiahKept(item.limit)}",
+                    color = TextDarkMuted,
+                    fontSize = 13.sp,
+                    lineHeight = 18.sp,
+                    modifier = Modifier.padding(end = 8.dp)
+                )
+                if (state.level == BudgetLevel.NEAR_LIMIT) {
+                    // Pola peringatan halaman Ringkasan: ikon segitiga amber + teks.
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Icon(
+                            painter = painterResource(R.drawable.ic_alert_triangle),
+                            contentDescription = "Peringatan batas anggaran",
+                            tint = BadgeReviewText,
+                            modifier = Modifier.size(14.dp)
+                        )
+                        Spacer(modifier = Modifier.width(4.dp))
+                        Text(
+                            "Hampir habis",
+                            color = BadgeReviewText,
+                            fontSize = 12.sp,
+                            lineHeight = 16.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            softWrap = false
+                        )
+                    }
+                }
+            }
+
+            Spacer(modifier = Modifier.height(10.dp))
+
+            LinearProgressIndicator(
+                progress = { state.progress },
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(6.dp)
+                    .clip(RoundedCornerShape(3.dp)),
+                color = levelColor(state.level),
+                trackColor = WalleyCardBorder
+            )
+
+            // Hanya muncul jika kategori belum melebihi tetapi diperkirakan akan melebihi batasnya.
+            if (item.forecast.outlook == ForecastOutlook.PROJECTED_OVER) {
+                Spacer(modifier = Modifier.height(8.dp))
+                val allowance = item.forecast.dailyAllowance
+                Text(
+                    text = if (allowance != null) {
+                        "Diperkirakan lewat batas • jatah ${rupiahKept(allowance)}/hari"
+                    } else {
+                        "Diperkirakan lewat batas"
+                    },
+                    color = BadgeReviewText,
+                    fontSize = 12.sp,
+                    lineHeight = 16.sp,
+                    fontWeight = FontWeight.Medium
+                )
+            }
+        }
+    }
+}
+
+/** Kartu putih bergaris tepi, sama dengan kartu daftar di Ringkasan/Transaksi. */
+@Composable
+private fun WalleyBorderCard(content: @Composable () -> Unit) {
+    Card(
+        colors = CardDefaults.cardColors(containerColor = WalleyCardWhite),
+        shape = RoundedCornerShape(16.dp),
+        elevation = CardDefaults.cardElevation(defaultElevation = 0.dp),
+        modifier = Modifier
+            .fillMaxWidth()
+            .border(1.dp, WalleyCardBorder, RoundedCornerShape(16.dp))
+    ) {
+        content()
+    }
+}
+
+/** Tile ikon 40dp (gaya ikon transaksi di halaman Transaksi). */
+@Composable
+private fun IconTile(@DrawableRes icon: Int, description: String, background: Color, tint: Color) {
+    Box(
+        modifier = Modifier
+            .size(40.dp)
+            .background(background, RoundedCornerShape(12.dp)),
+        contentAlignment = Alignment.Center
+    ) {
+        Icon(
+            painter = painterResource(icon),
+            contentDescription = description,
+            tint = tint,
+            modifier = Modifier.size(20.dp)
+        )
+    }
+}
+
+@Composable
+private fun StatusPill(label: String, background: Color, foreground: Color) {
+    Box(
+        modifier = Modifier
+            .background(background, RoundedCornerShape(6.dp))
+            .padding(horizontal = 8.dp, vertical = 3.dp)
+    ) {
+        Text(label, color = foreground, fontSize = 11.sp, fontWeight = FontWeight.Bold, maxLines = 1, softWrap = false)
+    }
+}
+
+/** Cyan = aman, amber = hampir habis, merah = sudah melebihi. */
+private fun levelColor(level: BudgetLevel): Color = when (level) {
+    BudgetLevel.SAFE -> WalleyCyan
+    BudgetLevel.NEAR_LIMIT -> BadgeReviewText
+    BudgetLevel.OVER_LIMIT -> ExpenseRed
+}
+
+/** Ikon kategori yang sama dengan halaman Ringkasan. */
+@DrawableRes
+private fun categoryIconFor(categoryName: String): Int = when (categoryName) {
+    "Makan & Minum" -> R.drawable.ic_soup
+    "Transport" -> R.drawable.ic_car_front
+    "Belanja" -> R.drawable.ic_handbag
+    "Hiburan" -> R.drawable.ic_gamepad
+    else -> R.drawable.ic_more_horizontal
+}
+
+/** Latar tile ikon yang dipakai halaman Transaksi. */
+private val IconTileBg = Color(0xFFE0F7FA)
+
+/** Contoh: "1 Des". */
+private fun startDateLabel(nowMillis: Long, day: Int): String {
+    val cal = Calendar.getInstance().apply { timeInMillis = nowMillis; set(Calendar.DAY_OF_MONTH, day) }
+    return SimpleDateFormat("d MMM", Locale("id", "ID")).format(cal.time).replace(" ", NBSP)
 }
 
 @Preview(showBackground = true)
@@ -195,3 +600,11 @@ fun BudgetScreenPreview() {
         BudgetScreen()
     }
 }
+
+/** "Rp" tidak boleh terpisah dari angkanya saat teks turun baris. */
+private fun String.keepRupiahTogether(): String = replace("Rp ", "Rp$NBSP")
+
+private fun rupiahKept(value: Double): String = formatRupiah(value).keepRupiahTogether()
+
+/** Spasi tak-terputus: menjaga "Rp" dan angkanya tetap satu baris. */
+private val NBSP: String = Char(160).toString()

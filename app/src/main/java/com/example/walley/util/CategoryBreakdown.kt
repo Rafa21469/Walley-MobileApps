@@ -1,0 +1,71 @@
+package com.example.walley.util
+
+import kotlin.math.floor
+
+/** Satu baris "Per kategori" di Ringkasan (hanya untuk tampilan). */
+data class CategoryShare(
+    val name: String,
+    val amount: Double,
+    /** Porsi sebenarnya terhadap total pengeluaran (0..1), dipakai untuk panjang progress bar. */
+    val fraction: Float,
+    /** Persen bulat hasil Largest Remainder; 0 untuk baris berlabel "<1%". */
+    val percent: Int,
+    /** Label yang ditampilkan, misalnya "51%" atau "<1%". */
+    val percentLabel: String
+)
+
+/**
+ * Menyusun data daftar "Per kategori" dari total pengeluaran per nama kategori pada bulan terpilih.
+ * Fungsi murni: tidak membaca atau mengubah data tersimpan.
+ */
+object CategoryBreakdown {
+
+    const val OTHER = "Lainnya"
+
+    /** Kategori pengeluaran yang ditampilkan; nama lain digabung ke [OTHER] hanya untuk tampilan. */
+    val DISPLAY_CATEGORIES = listOf("Makan & Minum", "Transport", "Belanja", "Hiburan", OTHER)
+
+    fun build(expenseByCategory: Map<String, Double>): List<CategoryShare> {
+        // 1. Kategori di luar daftar tampilan digabung ke "Lainnya" agar jumlah baris = total pengeluaran.
+        val merged = LinkedHashMap<String, Double>()
+        expenseByCategory.forEach { (rawName, amount) ->
+            if (amount <= 0.0) return@forEach
+            val name = DISPLAY_CATEGORIES.firstOrNull { it.equals(rawName.trim(), ignoreCase = true) } ?: OTHER
+            merged[name] = (merged[name] ?: 0.0) + amount
+        }
+        if (merged.isEmpty()) return emptyList()
+
+        // 2. Urut dari nominal terbesar; nominal sama mengikuti urutan kategori tampilan.
+        val sorted = merged.entries.sortedWith(
+            compareByDescending<Map.Entry<String, Double>> { it.value }
+                .thenBy { DISPLAY_CATEGORIES.indexOf(it.key) }
+        )
+        val total = sorted.sumOf { it.value }
+
+        // 3. Largest Remainder: bulatkan ke bawah, lalu sisa poin diberikan ke pecahan terbesar
+        //    sehingga jumlahnya tepat 100. Porsi < 1% berlabel "<1%" dan tidak ikut menerima sisa.
+        val raw = sorted.map { it.value / total * 100.0 }
+        val tiny = raw.map { it < 1.0 }
+        val percents = raw.mapIndexed { i, r -> if (tiny[i]) 0 else floor(r).toInt() }.toMutableList()
+        var leftover = 100 - percents.sum()
+        val order = raw.indices
+            .filter { !tiny[it] }
+            .sortedWith(compareByDescending<Int> { raw[it] - floor(raw[it]) }.thenBy { it })
+        var k = 0
+        while (leftover > 0 && order.isNotEmpty()) {
+            percents[order[k % order.size]] += 1
+            leftover--
+            k++
+        }
+
+        return sorted.mapIndexed { i, entry ->
+            CategoryShare(
+                name = entry.key,
+                amount = entry.value,
+                fraction = (entry.value / total).toFloat(),
+                percent = percents[i],
+                percentLabel = if (tiny[i]) "<1%" else "${percents[i]}%"
+            )
+        }
+    }
+}

@@ -1,17 +1,20 @@
 package com.example.walley
 
-import android.app.NotificationChannel
-import android.app.NotificationManager
-import android.content.Context
-import android.os.Build
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.activity.viewModels
+import com.example.walley.notification.BudgetNotifier
 import com.example.walley.ui.navigation.WalleyMainApp
+import com.example.walley.ui.screens.transactions.TransactionsViewModel
 import com.example.walley.ui.theme.WalleyTheme
 
 class MainActivity : ComponentActivity() {
+
+    // Instance yang sama dengan viewModel() di WalleyMainApp (scope Activity, key bawaan).
+    private val transactionsViewModel: TransactionsViewModel by viewModels()
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
@@ -23,17 +26,15 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    override fun onResume() {
+        super.onResume()
+        // Jika aplikasi kembali aktif setelah melewati tengah malam, label
+        // "Hari ini"/"Kemarin" dihitung ulang. Hari yang sama tidak memicu apa pun.
+        transactionsViewModel.refreshDayLabels()
+    }
+
     private fun createNotificationChannel() {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-            val name = "Peringatan Anggaran Walley"
-            val descriptionText = "Notifikasi peringatan batas anggaran dan konfirmasi transaksi"
-            val importance = NotificationManager.IMPORTANCE_DEFAULT
-            val channel = NotificationChannel("walley_channel", name, importance).apply {
-                description = descriptionText
-            }
-            val notificationManager: NotificationManager =
-                getSystemService(NOTIFICATION_SERVICE) as NotificationManager
-            notificationManager.createNotificationChannel(channel)
-        }
+        // Definisi channel (id, nama, deskripsi) sama seperti sebelumnya, kini disatukan di BudgetNotifier.
+        BudgetNotifier.ensureChannel(this)
     }
 }

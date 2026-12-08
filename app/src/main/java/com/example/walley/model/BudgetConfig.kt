@@ -1,18 +1,13 @@
 package com.example.walley.model
 
 /**
- * Batas anggaran default. Satu sumber untuk semua layar (Transaksi, Ringkasan, Anggaran).
- * TODO: jadikan bisa diatur user (simpan di SharedPreferences/DataStore).
+ * Konfigurasi anggaran. Nilai bawaan batas merujuk ke [BudgetDefaults] (satu sumber);
+ * batas efektif yang dipakai layar dibaca lewat [BudgetLimits.effectiveMonthly] / [BudgetLimits.effectiveCategories].
  */
 object BudgetConfig {
-    const val MONTHLY_LIMIT = 3_000_000.0
+    const val MONTHLY_LIMIT = BudgetDefaults.MONTHLY_LIMIT
 
-    val CATEGORY_LIMITS: List<Pair<String, Double>> = listOf(
-        "Makan & Minum" to 1_000_000.0,
-        "Transport" to 500_000.0,
-        "Belanja" to 800_000.0,
-        "Hiburan" to 300_000.0
-    )
+    val CATEGORY_LIMITS: List<Pair<String, Double>> get() = BudgetDefaults.CATEGORY_LIMITS
 
     /** Ambang batas peringatan "Hampir habis". */
     const val WARNING_THRESHOLD = 0.8f

@@ -93,6 +93,28 @@ class NotificationParserTest {
         assertEquals("Makan & Minum", expClassic.suggestedCategoryName)
     }
 
+    @Test
+    fun testDanaPackagesStillRecognized() {
+        listOf("id.dana", "com.dana", "ID.DANA", "id.dana.business").forEach { pkg ->
+            assertEquals("Paket $pkg harus dikenali sebagai DANA", "dana", NotificationParserEngine.findAppRule(pkg)?.id)
+        }
+    }
+
+    @Test
+    fun testDanamonNotRecognizedAsDana() {
+        listOf("id.co.danamon.dbankpro", "com.danamon.mobile", "id.co.danamon").forEach { pkg ->
+            assertNotEquals("Paket $pkg tidak boleh dikenali sebagai DANA", "dana", NotificationParserEngine.findAppRule(pkg)?.id)
+        }
+
+        // Notifikasi bergaya DANA dari paket Danamon tidak boleh menjadi transaksi.
+        val fromDanamon = NotificationParserEngine.parseNotification(
+            "id.co.danamon.dbankpro",
+            "Danamon",
+            "Pembayaran berhasil sebesar Rp45.000 ke merchant Indomaret. Sisa saldo: Rp275.000."
+        )
+        assertNull(fromDanamon)
+    }
+
     // ===== OVO =====
     @Test
     fun testOvoIncomeAndExpenseFormats() {

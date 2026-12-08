@@ -7,14 +7,21 @@ data class SupportedAppRule(
     val displayName: String,
     val exactPackages: Set<String>,
     val segmentKeywords: Set<String>,
-    val category: SourceCategory
+    val category: SourceCategory,
+    /**
+     * Jika false, kata kunci tanpa titik hanya cocok dengan segmen paket yang sama persis
+     * (misal "dana" cocok dengan "id.dana" tetapi tidak dengan "danamon").
+     */
+    val allowPartialSegmentMatch: Boolean = true
 ) {
     fun matches(packageName: String): Boolean {
         val pkg = packageName.lowercase().trim()
         if (pkg in exactPackages) return true
         val segments = pkg.split('.')
         return segmentKeywords.any { kw ->
-            if (kw.contains('.')) pkg.contains(kw) else segments.any { seg -> seg == kw || seg.contains(kw) && kw.length >= 4 }
+            if (kw.contains('.')) pkg.contains(kw) else segments.any { seg ->
+                seg == kw || allowPartialSegmentMatch && seg.contains(kw) && kw.length >= 4
+            }
         }
     }
 }
@@ -44,7 +51,9 @@ object NotificationParserEngine {
             displayName = "DANA",
             exactPackages = setOf("id.dana", "com.dana"),
             segmentKeywords = setOf("dana"),
-            category = SourceCategory.E_WALLET
+            category = SourceCategory.E_WALLET,
+            // "dana" adalah bagian dari "danamon" (Bank Danamon), jadi harus cocok persis.
+            allowPartialSegmentMatch = false
         ),
         SupportedAppRule(
             id = "shopeepay",

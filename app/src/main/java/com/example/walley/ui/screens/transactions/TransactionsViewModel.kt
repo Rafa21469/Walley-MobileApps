@@ -5,19 +5,23 @@ import android.util.Log
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.walley.data.local.entity.TransactionEntity
+import com.example.walley.data.repository.BudgetRepository
 import com.example.walley.data.repository.TransactionRepository
+import com.example.walley.model.BudgetLimits
 import com.example.walley.model.Category
 import com.example.walley.model.Transaction
 import com.example.walley.model.TransactionType
+import com.example.walley.util.DayGroupLabel
+import com.example.walley.util.TransactionFilter
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.flowOn
-import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import java.text.SimpleDateFormat
-import java.util.Calendar
 import java.util.Date
 import java.util.Locale
 import java.util.UUID
@@ -25,14 +29,56 @@ import java.util.UUID
 class TransactionsViewModel(application: Application) : AndroidViewModel(application) {
 
     private val repository = TransactionRepository(application)
+    private val budgetRepository = BudgetRepository.getInstance(application)
+
+    /** Batas anggaran yang diatur pengguna; dipakai bersama oleh semua layar. */
+    val budgetLimits: StateFlow<BudgetLimits> = budgetRepository.budgetLimits
+
+    fun saveBudgetLimits(monthlyLimit: Double?, categoryLimits: Map<String, Double>) {
+        if (monthlyLimit == null && categoryLimits.isEmpty()) return
+        viewModelScope.launch {
+            try {
+                budgetRepository.saveBudgetLimits(monthlyLimit, categoryLimits)
+            } catch (e: Throwable) {
+                Log.e("TransactionsVM", "Error saving budget limits: ${e.message}")
+            }
+        }
+    }
+
+    /**
+     * Pencarian & filter halaman Transaksi. Disimpan di ViewModel (scope Activity) agar tetap
+     * ada saat membuka Tinjau/Tambah atau pindah tab; hanya memengaruhi tampilan, bukan data.
+     */
+    private val _transactionFilter = MutableStateFlow(TransactionFilter())
+    val transactionFilter: StateFlow<TransactionFilter> = _transactionFilter
+
+    fun updateTransactionFilter(filter: TransactionFilter) {
+        _transactionFilter.value = filter
+    }
+
+    fun resetTransactionFilter() {
+        _transactionFilter.value = TransactionFilter()
+    }
 
     init {
         // Muat data dari disk di background (Dispatchers.IO), bukan di main thread.
         viewModelScope.launch { repository.ensureLoaded() }
     }
 
+    /**
+     * Hari kalender saat label terakhir dihitung. Diperbarui lewat [refreshDayLabels] saat
+     * aplikasi kembali aktif; StateFlow mengabaikan nilai yang sama, jadi label hanya
+     * dihitung ulang bila tanggal benar-benar berganti (tanpa timer/polling).
+     */
+    private val currentDayKey = MutableStateFlow(DayGroupLabel.dayKey(System.currentTimeMillis()))
+
+    /** Dipanggil saat aplikasi kembali aktif (onResume) agar "Hari ini"/"Kemarin" tidak basi. */
+    fun refreshDayLabels() {
+        currentDayKey.value = DayGroupLabel.dayKey(System.currentTimeMillis())
+    }
+
     val transactionsState: StateFlow<List<Transaction>> = repository.allTransactions
-        .map { entities -> entities.toUiModels() }
+        .combine(currentDayKey) { entities, _ -> entities.toUiModels() }
         .flowOn(Dispatchers.Default)
         .stateIn(
             scope = viewModelScope,
@@ -66,18 +112,8 @@ class TransactionsViewModel(application: Application) : AndroidViewModel(applica
         }
     }
 
-    private fun formatDayGroup(timestamp: Long, fallbackFormat: SimpleDateFormat): String {
-        if (timestamp <= 0L) return "Hari ini"
-        val now = Calendar.getInstance()
-        val target = Calendar.getInstance().apply { timeInMillis = timestamp }
-        return when {
-            now.get(Calendar.YEAR) == target.get(Calendar.YEAR) &&
-                now.get(Calendar.DAY_OF_YEAR) == target.get(Calendar.DAY_OF_YEAR) -> "Hari ini"
-            now.get(Calendar.YEAR) == target.get(Calendar.YEAR) &&
-                now.get(Calendar.DAY_OF_YEAR) - target.get(Calendar.DAY_OF_YEAR) == 1 -> "Kemarin"
-            else -> fallbackFormat.format(Date(timestamp))
-        }
-    }
+    private fun formatDayGroup(timestamp: Long, fallbackFormat: SimpleDateFormat): String =
+        DayGroupLabel.format(timestamp, System.currentTimeMillis(), fallbackFormat)
 
     private fun resolveCategoryId(categoryName: String): String {
         return Category.DEFAULT_CATEGORIES
@@ -89,8 +125,15 @@ class TransactionsViewModel(application: Application) : AndroidViewModel(applica
         return transactionsState.value.firstOrNull { it.id == id }
     }
 
-    fun addManualTransaction(merchant: String, amount: Double, type: TransactionType, categoryName: String, note: String) {
-        val now = System.currentTimeMillis()
+    fun addManualTransaction(
+        merchant: String,
+        amount: Double,
+        type: TransactionType,
+        categoryName: String,
+        note: String,
+        timestamp: Long = System.currentTimeMillis()
+    ) {
+        val now = timestamp
         val catId = resolveCategoryId(categoryName)
 
         viewModelScope.launch {
@@ -122,7 +165,8 @@ class TransactionsViewModel(application: Application) : AndroidViewModel(applica
         amount: Double,
         type: TransactionType,
         categoryName: String,
-        note: String
+        note: String,
+        timestamp: Long? = null
     ) {
         val existing = getTransactionById(id) ?: return
         val catId = resolveCategoryId(categoryName)
@@ -137,7 +181,10 @@ class TransactionsViewModel(application: Application) : AndroidViewModel(applica
                     type = type.name,
                     categoryId = catId,
                     categoryName = categoryName,
-                    timestamp = existing.timestamp.takeIf { it > 0L } ?: System.currentTimeMillis(),
+                    // Waktu pilihan pengguna; tanpa nilai baru, perilaku lama dipertahankan.
+                    timestamp = timestamp?.takeIf { it > 0L }
+                        ?: existing.timestamp.takeIf { it > 0L }
+                        ?: System.currentTimeMillis(),
                     dayGroup = existing.dayGroup,
                     isAutoParsed = existing.isAutoParsed,
                     needsReview = false,

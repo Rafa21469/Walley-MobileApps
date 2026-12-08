@@ -24,7 +24,10 @@ import com.example.walley.R
 import androidx.compose.ui.platform.LocalContext
 import com.example.walley.model.Transaction
 import com.example.walley.model.TransactionType
+import com.example.walley.ui.components.ActiveFilterChips
 import com.example.walley.ui.components.NotificationPermissionDialog
+import com.example.walley.ui.components.TransactionFilterSheet
+import com.example.walley.ui.components.TransactionSearchBar
 import com.example.walley.ui.components.WalleyIcons
 import com.example.walley.ui.theme.*
 import com.example.walley.util.NotificationPermissionHelper
@@ -90,10 +93,28 @@ fun TransactionsScreen(
     val totalIncome = remember(filteredTransactions) {
         filteredTransactions.filter { it.type == TransactionType.INCOME }.sumOf { it.amount }
     }
-    val monthlyBudget = 3000000.0
+    // Batas anggaran bulanan: pakai nilai yang diatur pengguna, atau nilai bawaan jika belum diatur.
+    val budgetLimits by viewModel.budgetLimits.collectAsState()
+    val monthlyBudget = budgetLimits.effectiveMonthly()
     val remainingBudget = (monthlyBudget - totalExpense).coerceAtLeast(0.0)
 
-    val groupedTransactions = remember(filteredTransactions) { filteredTransactions.groupBy { it.dayGroup } }
+    // Pencarian & filter: hanya memengaruhi daftar; header tetap menghitung seluruh bulan.
+    val transactionFilter by viewModel.transactionFilter.collectAsState()
+    var showFilterSheet by remember { mutableStateOf(false) }
+    val visibleTransactions = remember(filteredTransactions, transactionFilter) {
+        transactionFilter.apply(filteredTransactions)
+    }
+
+    val groupedTransactions = remember(visibleTransactions) { visibleTransactions.groupBy { it.dayGroup } }
+
+    if (showFilterSheet) {
+        TransactionFilterSheet(
+            filter = transactionFilter,
+            onFilterChange = viewModel::updateTransactionFilter,
+            onReset = viewModel::resetTransactionFilter,
+            onDismiss = { showFilterSheet = false }
+        )
+    }
 
     Scaffold(
         floatingActionButton = {
@@ -291,6 +312,40 @@ fun TransactionsScreen(
                 Spacer(modifier = Modifier.height(12.dp))
             }
 
+            // Pencarian & filter
+            Column(modifier = Modifier.padding(horizontal = 16.dp)) {
+                TransactionSearchBar(
+                    query = transactionFilter.query,
+                    onQueryChange = { viewModel.updateTransactionFilter(transactionFilter.copy(query = it)) },
+                    activeFilterCount = transactionFilter.activeFilterCount,
+                    onOpenFilter = { showFilterSheet = true }
+                )
+                ActiveFilterChips(
+                    filter = transactionFilter,
+                    onFilterChange = viewModel::updateTransactionFilter,
+                    onClearAll = viewModel::resetTransactionFilter,
+                    modifier = Modifier.padding(top = 8.dp)
+                )
+                if (transactionFilter.isActive) {
+                    val matchNet = visibleTransactions.sumOf {
+                        if (it.type == TransactionType.INCOME) it.amount else -it.amount
+                    }
+                    val matchTotalText = when {
+                        matchNet > 0 -> "+${formatRupiah(matchNet)}"
+                        matchNet < 0 -> "-${formatRupiah(-matchNet)}"
+                        else -> formatRupiah(0.0)
+                    }
+                    Text(
+                        text = "${visibleTransactions.size} transaksi cocok, total $matchTotalText",
+                        color = TextDarkSecondary,
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        modifier = Modifier.padding(top = 8.dp)
+                    )
+                }
+            }
+            Spacer(modifier = Modifier.height(12.dp))
+
             // Grouped Transaction List
             LazyColumn(
                 modifier = Modifier
@@ -313,18 +368,40 @@ fun TransactionsScreen(
                                     .padding(24.dp),
                                 horizontalAlignment = Alignment.CenterHorizontally
                             ) {
-                                Text(
-                                    text = "Belum ada transaksi",
-                                    color = TextDarkPrimary,
-                                    fontSize = 15.sp,
-                                    fontWeight = FontWeight.Bold
-                                )
-                                Spacer(modifier = Modifier.height(6.dp))
-                                Text(
-                                    text = "Catat transaksi manual dengan tombol + atau tunggu notifikasi e-wallet/m-banking masuk.",
-                                    color = TextDarkMuted,
-                                    fontSize = 13.sp
-                                )
+                                if (filteredTransactions.isNotEmpty() && transactionFilter.isActive) {
+                                    Text(
+                                        text = "Tidak ada transaksi yang cocok",
+                                        color = TextDarkPrimary,
+                                        fontSize = 15.sp,
+                                        fontWeight = FontWeight.Bold
+                                    )
+                                    Spacer(modifier = Modifier.height(6.dp))
+                                    Text(
+                                        text = "Coba kata kunci lain atau ubah filter.",
+                                        color = TextDarkMuted,
+                                        fontSize = 13.sp
+                                    )
+                                    Spacer(modifier = Modifier.height(12.dp))
+                                    OutlinedButton(
+                                        onClick = viewModel::resetTransactionFilter,
+                                        shape = RoundedCornerShape(12.dp)
+                                    ) {
+                                        Text("Reset filter", color = TextDarkPrimary, fontWeight = FontWeight.Bold)
+                                    }
+                                } else {
+                                    Text(
+                                        text = "Belum ada transaksi",
+                                        color = TextDarkPrimary,
+                                        fontSize = 15.sp,
+                                        fontWeight = FontWeight.Bold
+                                    )
+                                    Spacer(modifier = Modifier.height(6.dp))
+                                    Text(
+                                        text = "Catat transaksi manual dengan tombol + atau tunggu notifikasi e-wallet/m-banking masuk.",
+                                        color = TextDarkMuted,
+                                        fontSize = 13.sp
+                                    )
+                                }
                             }
                         }
                     }
