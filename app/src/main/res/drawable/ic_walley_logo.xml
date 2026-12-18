@@ -1,0 +1,40 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="48dp"
+    android:height="48dp"
+    android:viewportWidth="48"
+    android:viewportHeight="48">
+
+    <!-- Official Walley Squircle Dark Navy Background -->
+    <path
+        android:fillColor="#091731"
+        android:pathData="M12,4h24c4.42,0 8,3.58 8,8v24c0,4.42 -3.58,8 -8,8H12c-4.42,0 -8,-3.58 -8,-8V12c0,-4.42 3.58,-8 8,-8z" />
+
+    <!-- Official Walley White 'W' Body -->
+    <path
+        android:fillColor="#00000000"
+        android:pathData="M12,16 L17.5,32 L22,21.5 L26.5,32"
+        android:strokeColor="#FFFFFF"
+        android:strokeWidth="3.8"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round" />
+
+    <!-- Official Walley Lime Green Arrow Stem -->
+    <path
+        android:fillColor="#00000000"
+        android:pathData="M26.5,32 L35,14"
+        android:strokeColor="#C9FB02"
+        android:strokeWidth="3.8"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round" />
+
+    <!-- Official Walley Lime Green Arrow Head -->
+    <path
+        android:fillColor="#00000000"
+        android:pathData="M29,15 L35,14 L34,20"
+        android:strokeColor="#C9FB02"
+        android:strokeWidth="3.8"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round" />
+
+</vector>

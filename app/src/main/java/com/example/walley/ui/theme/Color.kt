@@ -8,12 +8,12 @@ val WalleyCardWhite = Color(0xFFFFFFFF)
 val WalleyCardBorder = Color(0xFFE2E8F0)
 
 // Dark Navy Header & Main Buttons
-val WalleyDarkNavy = Color(0xFF0B192C)
+val WalleyDarkNavy = Color(0xFF091731)
 val WalleyHeaderCard = Color(0xFF0D1F36)
 
 // Accents
 val WalleyCyan = Color(0xFF00BCD4)
-val WalleyLimeYellow = Color(0xFFD4E157)
+val WalleyLimeYellow = Color(0xFFC9FB02)
 val WalleyLimeText = Color(0xFF1E3A00)
 
 // Tags & Badges
