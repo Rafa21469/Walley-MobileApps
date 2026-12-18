@@ -7,6 +7,7 @@ import android.util.Log
 import com.example.walley.data.local.entity.TransactionEntity
 import com.example.walley.data.repository.AppSourceRepository
 import com.example.walley.data.repository.TransactionRepository
+import com.example.walley.data.repository.CategoryRepository
 import com.example.walley.model.Category
 import com.example.walley.model.SourceCategory
 import com.example.walley.model.TransactionType
@@ -195,9 +196,8 @@ class WalleyNotificationListenerService : NotificationListenerService() {
     }
 
     private fun resolveCategoryId(categoryName: String): String {
-        return Category.DEFAULT_CATEGORIES
-            .firstOrNull { it.name.equals(categoryName, ignoreCase = true) }
-            ?.id ?: "cat_6"
+        // Kategori kustom ikut dikenali (misalnya dari pemetaan merchant yang diubah pengguna).
+        return CategoryRepository.getInstance(applicationContext).resolveId(categoryName)
     }
 
     companion object {

@@ -10,6 +10,8 @@ import androidx.credentials.exceptions.GetCredentialCancellationException
 import androidx.credentials.exceptions.GetCredentialException
 import androidx.credentials.exceptions.NoCredentialException
 import com.example.walley.data.local.AppPreferences
+import com.example.walley.data.repository.BudgetRepository
+import com.example.walley.data.repository.CategoryRepository
 import com.example.walley.data.sync.CloudSyncRepository
 import com.example.walley.model.StorageMode
 import com.example.walley.model.UserAccount
@@ -30,6 +32,8 @@ class AuthRepository private constructor(context: Context) {
     private val appContext = context.applicationContext
     private val prefs = AppPreferences(appContext)
     private val cloudSync = CloudSyncRepository.getInstance(appContext)
+    private val budgetRepository = BudgetRepository.getInstance(appContext)
+    private val categoryRepository = CategoryRepository.getInstance(appContext)
 
     private val _currentUser = MutableStateFlow<UserAccount?>(readCurrentFirebaseUser())
     val currentUser: StateFlow<UserAccount?> = _currentUser.asStateFlow()
@@ -67,12 +71,18 @@ class AuthRepository private constructor(context: Context) {
         val user = readCurrentFirebaseUser()
         _currentUser.value = user
         if (user != null && prefs.getStorageMode() == StorageMode.GOOGLE_CLOUD) {
+            budgetRepository.onAccountSelected(user.uid)
+            categoryRepository.onAccountSelected(user.uid)
             cloudSync.startSyncForUser(user.uid)
         } else if (user == null && prefs.getStorageMode() == StorageMode.GOOGLE_CLOUD) {
             // Session expired or cleared; revert gracefully to local mode
             prefs.setStorageMode(StorageMode.LOCAL)
             _storageMode.value = StorageMode.LOCAL
             cloudSync.stopRealtimeSync(markLocalOnly = true)
+        } else if (user == null && prefs.hasCompletedOnboarding()) {
+            // Mode lokal yang sudah berjalan: batas lama tanpa pemilik dianggap milik mode lokal.
+            budgetRepository.claimIfUnowned(AppPreferences.LOCAL_BUDGET_OWNER)
+            categoryRepository.claimIfUnowned(AppPreferences.LOCAL_BUDGET_OWNER)
         }
     }
 
@@ -122,6 +132,9 @@ class AuthRepository private constructor(context: Context) {
             _storageMode.value = StorageMode.GOOGLE_CLOUD
             _currentUser.value = account
 
+            // Batas anggaran milik akun lain di HP ini dihapus; akun yang sama tetap memakai batasnya.
+            budgetRepository.onAccountSelected(account.uid)
+            categoryRepository.onAccountSelected(account.uid)
             cloudSync.startSyncForUser(account.uid)
             Result.success(account)
         } catch (e: GetCredentialCancellationException) {
@@ -156,6 +169,9 @@ class AuthRepository private constructor(context: Context) {
         cloudSync.stopRealtimeSync(markLocalOnly = true)
         prefs.setStorageMode(StorageMode.LOCAL)
         _storageMode.value = StorageMode.LOCAL
+        // Batas anggaran milik akun Google sebelumnya tidak dibawa ke mode lokal.
+        budgetRepository.onAccountSelected(AppPreferences.LOCAL_BUDGET_OWNER)
+        categoryRepository.onAccountSelected(AppPreferences.LOCAL_BUDGET_OWNER)
     }
 
     suspend fun signOut() {

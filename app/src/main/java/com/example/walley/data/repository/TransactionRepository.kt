@@ -64,6 +64,29 @@ class TransactionRepository(context: Context) {
             cloudSync.pushMerchantMappingAsync(mapping)
         }
 
+    /**
+     * Memindahkan semua transaksi dan pemetaan merchant berkategori [fromName] ke kategori [toName]
+     * (dipakai saat kategori kustom dihapus). Perubahan juga dikirim ke cloud untuk akun Google.
+     * Mengembalikan jumlah transaksi yang dipindah.
+     */
+    suspend fun reassignCategory(fromName: String, toId: String, toName: String): Int = withContext(Dispatchers.IO) {
+        val moved = helper.getAllTransactionsSnapshot()
+            .filter { it.categoryName.equals(fromName, ignoreCase = true) }
+            .map { it.copy(categoryId = toId, categoryName = toName) }
+        if (moved.isNotEmpty()) {
+            helper.upsertTransactionsBatch(moved)
+            moved.forEach { cloudSync.pushTransactionAsync(it) }
+        }
+        helper.getAllMerchantMappingsSnapshot()
+            .filter { it.categoryName.equals(fromName, ignoreCase = true) }
+            .forEach { mapping ->
+                val updated = mapping.copy(categoryId = toId, categoryName = toName, lastUpdated = System.currentTimeMillis())
+                helper.insertOrUpdateMapping(updated)
+                cloudSync.pushMerchantMappingAsync(updated)
+            }
+        moved.size
+    }
+
     suspend fun getCategoryForMerchant(merchantName: String): MerchantMappingEntity? =
         withContext(Dispatchers.IO) {
             helper.getMappingForMerchant(merchantName.lowercase().trim())

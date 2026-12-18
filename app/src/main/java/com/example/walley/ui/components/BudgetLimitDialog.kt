@@ -52,7 +52,10 @@ fun BudgetLimitDialog(
     monthlyLimit: Double,
     categoryLimits: List<Pair<String, Double>>,
     onDismiss: () -> Unit,
-    onSave: (monthlyLimit: Double?, categoryLimits: Map<String, Double>) -> Unit
+    onSave: (monthlyLimit: Double?, categoryLimits: Map<String, Double>) -> Unit,
+    // True jika sebagian batas belum pernah disimpan: tombol Simpan aktif tanpa perubahan
+    // dan semua nilai (termasuk isian bawaan) ikut disimpan.
+    saveAll: Boolean = false
 ) {
     var monthlyText by remember { mutableStateOf(monthlyLimit.toLong().toString()) }
     val categoryTexts = remember {
@@ -160,17 +163,17 @@ fun BudgetLimitDialog(
                         }
 
                         DialogActions(
-                            canSave = isValid && hasChanges,
+                            canSave = isValid && (hasChanges || saveAll),
                             onDismiss = onDismiss,
                             onSave = {
                                 val monthly = parsedMonthly ?: return@DialogActions
                                 val changedMonthly = monthly
-                                    .takeIf { it != monthlyLimit.toLong() }
+                                    .takeIf { saveAll || it != monthlyLimit.toLong() }
                                     ?.toDouble()
                                 val changedCategories = categoryLimits
                                     .mapNotNull { (name, original) ->
                                         val amount = parsedCategories[name] ?: return@mapNotNull null
-                                        if (amount != original.toLong()) name to amount.toDouble() else null
+                                        if (saveAll || amount != original.toLong()) name to amount.toDouble() else null
                                     }
                                     .toMap()
                                 onSave(changedMonthly, changedCategories)
@@ -199,7 +202,7 @@ private fun DialogHeader() {
             Icon(
                 painter = painterResource(R.drawable.ic_settings),
                 contentDescription = null,
-                tint = WalleyDarkNavy,
+                tint = TextDarkPrimary,
                 modifier = Modifier.size(20.dp)
             )
         }
@@ -377,7 +380,7 @@ private fun CategoryLimitRow(
             Icon(
                 painter = painterResource(iconRes),
                 contentDescription = name,
-                tint = WalleyDarkNavy,
+                tint = TextDarkPrimary,
                 modifier = Modifier.size(20.dp)
             )
         }
@@ -481,6 +484,7 @@ private fun DialogActions(
             onClick = onSave,
             enabled = canSave,
             shape = RoundedCornerShape(14.dp),
+            border = if (isWalleyDark) androidx.compose.foundation.BorderStroke(1.dp, WalleyCardBorder) else null,
             colors = ButtonDefaults.buttonColors(
                 containerColor = WalleyDarkNavy,
                 contentColor = Color.White,

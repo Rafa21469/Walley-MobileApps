@@ -23,9 +23,14 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import com.example.walley.R
 import com.example.walley.model.Transaction
 import com.example.walley.model.TransactionType
+import com.example.walley.ui.components.MAX_MONTH_OFFSET
+import com.example.walley.ui.components.MonthSwitcher
 import com.example.walley.ui.components.ActiveFilterChips
 import com.example.walley.ui.components.NotificationPermissionDialog
 import com.example.walley.ui.components.TransactionFilterSheet
+import com.example.walley.ui.components.customCategoryIconRes
+import com.example.walley.model.CustomCategory
+import com.example.walley.model.CustomCategoryRules
 import com.example.walley.ui.components.TransactionSearchBar
 import com.example.walley.ui.components.WalleyIcons
 import com.example.walley.ui.theme.*
@@ -93,9 +98,9 @@ fun TransactionsScreen(
     val totalIncome = remember(filteredTransactions) {
         filteredTransactions.filter { it.type == TransactionType.INCOME }.sumOf { it.amount }
     }
-    // Batas anggaran bulanan: pakai nilai yang diatur pengguna, atau nilai bawaan jika belum diatur.
+    // Batas anggaran bulanan yang disimpan pengguna; 0 berarti belum diatur (baris sisa disembunyikan).
     val budgetLimits by viewModel.budgetLimits.collectAsState()
-    val monthlyBudget = budgetLimits.effectiveMonthly()
+    val monthlyBudget = budgetLimits.monthlyLimit ?: 0.0
     val remainingBudget = (monthlyBudget - totalExpense).coerceAtLeast(0.0)
 
     val needsReviewCount = remember(filteredTransactions) {
@@ -104,6 +109,7 @@ fun TransactionsScreen(
 
     // Pencarian & filter: hanya memengaruhi daftar; header tetap menghitung seluruh bulan.
     val transactionFilter by viewModel.transactionFilter.collectAsState()
+    val customCategories by viewModel.customCategories.collectAsState()
     var showFilterSheet by remember { mutableStateOf(false) }
     val visibleTransactions = remember(filteredTransactions, transactionFilter) {
         transactionFilter.apply(filteredTransactions)
@@ -116,7 +122,8 @@ fun TransactionsScreen(
             filter = transactionFilter,
             onFilterChange = viewModel::updateTransactionFilter,
             onReset = viewModel::resetTransactionFilter,
-            onDismiss = { showFilterSheet = false }
+            onDismiss = { showFilterSheet = false },
+            categories = CustomCategoryRules.allCategories(customCategories)
         )
     }
 
@@ -133,7 +140,7 @@ fun TransactionsScreen(
                 Icon(
                     painter = painterResource(R.drawable.ic_plus),
                     contentDescription = "Tambah Transaksi",
-                    tint = TextDarkPrimary,
+                    tint = InkFixed,
                     modifier = Modifier.size(26.dp)
                 )
             }
@@ -173,34 +180,14 @@ fun TransactionsScreen(
                             )
                         }
 
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Icon(
-                                imageVector = WalleyIcons.ChevronLeft,
-                                contentDescription = "Bulan sebelumnya",
-                                tint = Color.White,
-                                modifier = Modifier
-                                    .size(22.dp)
-                                    .clickable { monthOffset -= 1 }
-                                    .padding(2.dp)
-                            )
-                            Spacer(modifier = Modifier.width(8.dp))
-                            Text(
-                                text = selectedMonthLabel,
-                                color = Color.White,
-                                fontSize = 16.sp,
-                                fontWeight = FontWeight.Bold
-                            )
-                            Spacer(modifier = Modifier.width(8.dp))
-                            Icon(
-                                imageVector = WalleyIcons.ChevronRight,
-                                contentDescription = "Bulan berikutnya",
-                                tint = Color.White,
-                                modifier = Modifier
-                                    .size(22.dp)
-                                    .clickable { monthOffset += 1 }
-                                    .padding(2.dp)
-                            )
-                        }
+                        MonthSwitcher(
+                            label = selectedMonthLabel,
+                            monthOffset = monthOffset,
+                            onMonthOffsetChange = { monthOffset = it.coerceAtMost(MAX_MONTH_OFFSET) },
+                            iconSize = 22.dp,
+                            fontSize = 16.sp,
+                            iconPadding = 2.dp
+                        )
                     }
 
                     Spacer(modifier = Modifier.height(16.dp))
@@ -242,33 +229,45 @@ fun TransactionsScreen(
 
                     Spacer(modifier = Modifier.height(10.dp))
 
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween
-                    ) {
+                    if (monthlyBudget <= 0.0) {
+                        // Belum ada batas bulanan yang disimpan: jangan tampilkan sisa atau progress bar.
                         Text(
-                            text = "dari anggaran ${formatRupiah(monthlyBudget)}",
-                            color = Color.White.copy(alpha = 0.7f),
-                            fontSize = 12.sp
+                            text = "Batas anggaran belum diatur",
+                            color = Color.White.copy(alpha = 0.88f),
+                            fontSize = 13.sp
                         )
-                        Text(
-                            text = "Sisa ${formatRupiah(remainingBudget)}",
-                            color = Color.White.copy(alpha = 0.7f),
-                            fontSize = 12.sp
+                    } else {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Text(
+                                text = "dari anggaran ${formatRupiah(monthlyBudget)}",
+                                color = Color.White.copy(alpha = 0.88f),
+                                fontSize = 13.sp
+                            )
+                            Text(
+                                text = "Sisa ${formatRupiah(remainingBudget)}",
+                                color = Color.White.copy(alpha = 0.88f),
+                                fontSize = 13.sp,
+                                fontWeight = FontWeight.SemiBold
+                            )
+                        }
+
+                        Spacer(modifier = Modifier.height(12.dp))
+
+                        LinearProgressIndicator(
+                            progress = { if (monthlyBudget > 0) (totalExpense / monthlyBudget).toFloat().coerceIn(0f, 1f) else 0f },
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(6.dp)
+                                .clip(RoundedCornerShape(3.dp)),
+                            color = WalleyCyan,
+                            trackColor = Color(0xFF1E2D42),
+                            gapSize = 0.dp,
+                            drawStopIndicator = {}
                         )
                     }
-
-                    Spacer(modifier = Modifier.height(12.dp))
-
-                    LinearProgressIndicator(
-                        progress = { if (monthlyBudget > 0) (totalExpense / monthlyBudget).toFloat().coerceIn(0f, 1f) else 0f },
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(6.dp)
-                            .clip(RoundedCornerShape(3.dp)),
-                        color = WalleyCyan,
-                        trackColor = Color(0xFF1E2D42)
-                    )
                 }
             }
 
@@ -458,6 +457,7 @@ fun TransactionsScreen(
                                 txList.forEachIndexed { index, tx ->
                                     TransactionItemRow(
                                         transaction = tx,
+                                        customCategories = customCategories,
                                         onClick = {
                                             onNavigateToReviewTransaction(tx.id)
                                         }
@@ -482,6 +482,7 @@ fun TransactionsScreen(
 @Composable
 fun TransactionItemRow(
     transaction: Transaction,
+    customCategories: List<CustomCategory> = emptyList(),
     onClick: () -> Unit
 ) {
     Row(
@@ -499,17 +500,27 @@ fun TransactionItemRow(
             // Icon Container
             Surface(
                 shape = RoundedCornerShape(12.dp),
-                color = Color(0xFFE0F7FA),
+                color = IconTileCyan,
                 modifier = Modifier.size(40.dp)
             ) {
                 Box(contentAlignment = Alignment.Center) {
-                    val iconVector = when {
-                        transaction.merchant.contains("QRIS", ignoreCase = true) -> WalleyIcons.QrCode
-                        transaction.categoryName.contains("Makan", ignoreCase = true) -> WalleyIcons.Food
-                        transaction.categoryName.contains("Transport", ignoreCase = true) -> WalleyIcons.Transport
-                        else -> WalleyIcons.Shopping
+                    val customCategory = customCategories.firstOrNull { it.name.equals(transaction.categoryName, ignoreCase = true) }
+                    if (customCategory != null) {
+                        Icon(
+                            painter = painterResource(customCategoryIconRes(customCategory.iconKey)),
+                            contentDescription = null,
+                            tint = WalleyCyan,
+                            modifier = Modifier.size(20.dp)
+                        )
+                    } else {
+                        val iconVector = when {
+                            transaction.merchant.contains("QRIS", ignoreCase = true) -> WalleyIcons.QrCode
+                            transaction.categoryName.contains("Makan", ignoreCase = true) -> WalleyIcons.Food
+                            transaction.categoryName.contains("Transport", ignoreCase = true) -> WalleyIcons.Transport
+                            else -> WalleyIcons.Shopping
+                        }
+                        Icon(iconVector, contentDescription = null, tint = WalleyCyan, modifier = Modifier.size(20.dp))
                     }
-                    Icon(iconVector, contentDescription = null, tint = WalleyCyan, modifier = Modifier.size(20.dp))
                 }
             }
 

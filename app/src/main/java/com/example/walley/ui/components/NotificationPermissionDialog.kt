@@ -51,6 +51,7 @@ fun NotificationPermissionDialog(
                     onDismiss()
                 },
                 colors = ButtonDefaults.buttonColors(containerColor = WalleyDarkNavy, contentColor = Color.White),
+                border = if (isWalleyDark) androidx.compose.foundation.BorderStroke(1.dp, WalleyCardBorder) else null,
                 shape = RoundedCornerShape(10.dp)
             ) {
                 Row(verticalAlignment = Alignment.CenterVertically) {

@@ -117,7 +117,7 @@ fun TransactionDateTimeField(
                     }
                     showDatePicker = false
                 }) {
-                    Text("Pilih", color = WalleyDarkNavy, fontWeight = FontWeight.Bold)
+                    Text("Pilih", color = TextDarkPrimary, fontWeight = FontWeight.Bold)
                 }
             },
             dismissButton = {
@@ -148,7 +148,7 @@ fun TransactionDateTimeField(
                     )
                     showTimePicker = false
                 }) {
-                    Text("Pilih", color = WalleyDarkNavy, fontWeight = FontWeight.Bold)
+                    Text("Pilih", color = TextDarkPrimary, fontWeight = FontWeight.Bold)
                 }
             },
             dismissButton = {

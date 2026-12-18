@@ -5,6 +5,12 @@ import android.util.Log
 import com.example.walley.data.local.AppPreferences
 import com.example.walley.data.local.WalleySQLiteHelper
 import com.example.walley.data.local.entity.CategoryBudgetEntity
+import com.example.walley.data.repository.BudgetRepository
+import com.example.walley.data.repository.CategoryRepository
+import com.example.walley.model.CategorySyncAction
+import com.example.walley.model.CustomCategory
+import com.example.walley.model.BudgetLimits
+import com.example.walley.model.BudgetSyncAction
 import com.example.walley.data.local.entity.MerchantMappingEntity
 import com.example.walley.data.local.entity.TransactionEntity
 import com.example.walley.model.StorageMode
@@ -33,6 +39,10 @@ class CloudSyncRepository private constructor(context: Context) {
     private val sqliteHelper = WalleySQLiteHelper.getInstance(appContext)
     private val prefs = AppPreferences(appContext)
     private val syncScope = CoroutineScope(Dispatchers.IO + SupervisorJob())
+
+    // Lazy supaya tidak terjadi lingkaran inisialisasi dengan BudgetRepository.
+    private val budgetRepository by lazy { BudgetRepository.getInstance(appContext) }
+    private val categoryRepository by lazy { CategoryRepository.getInstance(appContext) }
 
     private val _syncState = MutableStateFlow<SyncState>(initialSyncState())
     val syncState: StateFlow<SyncState> = _syncState.asStateFlow()
@@ -94,6 +104,11 @@ class CloudSyncRepository private constructor(context: Context) {
             val txCollection = userDoc.collection(COLLECTION_TRANSACTIONS)
             val mappingCollection = userDoc.collection(COLLECTION_MERCHANT_MAPPINGS)
             val budgetCollection = userDoc.collection(COLLECTION_CATEGORY_BUDGETS)
+
+            // 0. Batas anggaran (users/{uid}/settings/budget). Dijalankan lebih dulu dan terpisah,
+            //    supaya kegagalan sinkron transaksi tidak ikut menahan batas anggaran.
+            syncBudgetLimits(firestore, uid)
+            syncCustomCategories(firestore, uid)
 
             // 1. Pull remote transactions & merge into local SQLite
             val remoteTxSnapshot = txCollection.get().await()
@@ -313,6 +328,142 @@ class CloudSyncRepository private constructor(context: Context) {
         }
     }
 
+    private fun budgetDocument(firestore: FirebaseFirestore, uid: String) =
+        firestore.collection(COLLECTION_USERS)
+            .document(uid)
+            .collection(COLLECTION_SETTINGS)
+            .document(DOC_BUDGET)
+
+    /**
+     * Menyelaraskan batas anggaran akun [uid] dengan cloud: cloud dipakai bila ada, batas HP milik
+     * akun yang sama dikirim bila cloud belum punya, selain itu tetap kosong. Kegagalan hanya dicatat.
+     */
+    private suspend fun syncBudgetLimits(firestore: FirebaseFirestore, uid: String) {
+        try {
+            val snapshot = budgetDocument(firestore, uid).get().await()
+            // Saat offline, "dokumen tidak ada" dari cache belum tentu benar: jangan menimpa cloud.
+            if (!snapshot.exists() && snapshot.metadata.isFromCache) {
+                Log.d(TAG, "Batas anggaran: cloud belum terjangkau, dilewati")
+                return
+            }
+            val cloud = if (snapshot.exists()) snapshot.toBudgetLimits() else null
+            when (val action = budgetRepository.applyCloudBudget(uid, cloud)) {
+                is BudgetSyncAction.PushLocal -> {
+                    budgetDocument(firestore, uid).set(action.limits.toFirestoreMap()).await()
+                    Log.d(TAG, "Batas anggaran lokal dikirim ke cloud")
+                }
+                is BudgetSyncAction.UseCloud -> Log.d(TAG, "Batas anggaran diambil dari cloud")
+                BudgetSyncAction.KeepEmpty -> Log.d(TAG, "Batas anggaran: belum ada di cloud maupun HP")
+            }
+        } catch (e: Throwable) {
+            Log.w(TAG, "Gagal sinkron batas anggaran: ${e.message}")
+        }
+    }
+
+    /**
+     * Mengirim batas anggaran [limits] milik [ownerUid] ke cloud di latar belakang.
+     * Tidak melakukan apa pun bila akun yang sedang login bukan [ownerUid] (misalnya mode lokal).
+     * Tanpa internet, Firestore menyimpan tulisan ini di antrean offline dan mengirimnya nanti.
+     */
+    fun pushBudgetLimitsAsync(ownerUid: String, limits: BudgetLimits) {
+        val uid = currentAuthenticatedUid() ?: return
+        if (uid != ownerUid) return
+        val firestore = getFirestoreOrNull() ?: return
+        syncScope.launch {
+            try {
+                budgetDocument(firestore, uid).set(limits.toFirestoreMap()).await()
+            } catch (e: Throwable) {
+                Log.w(TAG, "Gagal push batas anggaran: ${e.message}")
+            }
+        }
+    }
+
+    private fun categoriesDocument(firestore: FirebaseFirestore, uid: String) =
+        firestore.collection(COLLECTION_USERS)
+            .document(uid)
+            .collection(COLLECTION_SETTINGS)
+            .document(DOC_CATEGORIES)
+
+    /** Sama seperti [syncBudgetLimits], untuk kategori kustom. Kegagalan hanya dicatat. */
+    private suspend fun syncCustomCategories(firestore: FirebaseFirestore, uid: String) {
+        try {
+            val snapshot = categoriesDocument(firestore, uid).get().await()
+            if (!snapshot.exists() && snapshot.metadata.isFromCache) {
+                Log.d(TAG, "Kategori kustom: cloud belum terjangkau, dilewati")
+                return
+            }
+            val cloud = if (snapshot.exists()) snapshot.toCustomCategories() else null
+            when (val action = categoryRepository.applyCloudCategories(uid, cloud)) {
+                is CategorySyncAction.PushLocal -> {
+                    categoriesDocument(firestore, uid).set(customCategoriesMap(action.categories)).await()
+                    Log.d(TAG, "Kategori kustom lokal dikirim ke cloud")
+                }
+                is CategorySyncAction.UseCloud -> Log.d(TAG, "Kategori kustom diambil dari cloud")
+                CategorySyncAction.KeepEmpty -> Log.d(TAG, "Kategori kustom: belum ada")
+            }
+        } catch (e: Throwable) {
+            Log.w(TAG, "Gagal sinkron kategori kustom: ${e.message}")
+        }
+    }
+
+    /** Mengirim daftar kategori kustom milik [ownerUid] ke cloud di latar belakang. */
+    fun pushCustomCategoriesAsync(ownerUid: String, categories: List<CustomCategory>) {
+        val uid = currentAuthenticatedUid() ?: return
+        if (uid != ownerUid) return
+        val firestore = getFirestoreOrNull() ?: return
+        syncScope.launch {
+            try {
+                categoriesDocument(firestore, uid).set(customCategoriesMap(categories)).await()
+            } catch (e: Throwable) {
+                Log.w(TAG, "Gagal push kategori kustom: ${e.message}")
+            }
+        }
+    }
+
+    private fun customCategoriesMap(categories: List<CustomCategory>): Map<String, Any?> = mapOf(
+        "items" to categories.map { mapOf("id" to it.id, "name" to it.name, "icon" to it.iconKey) },
+        "updatedAt" to System.currentTimeMillis()
+    )
+
+    private fun DocumentSnapshot.toCustomCategories(): List<CustomCategory> =
+        (get("items") as? List<*>)
+            ?.mapNotNull { item ->
+                val m = item as? Map<*, *> ?: return@mapNotNull null
+                val id = (m["id"] as? String)?.takeIf { it.isNotBlank() } ?: return@mapNotNull null
+                val name = (m["name"] as? String)?.takeIf { it.isNotBlank() } ?: return@mapNotNull null
+                CustomCategory(id = id, name = name, iconKey = (m["icon"] as? String) ?: "grid")
+            }
+            ?: emptyList()
+
+    private fun BudgetLimits.toFirestoreMap(): Map<String, Any?> = mapOf(
+        "monthlyLimit" to monthlyLimit,
+        "categoryLimits" to categoryLimits,
+        "monthlyHistory" to monthlyHistory,
+        "updatedAt" to System.currentTimeMillis()
+    )
+
+    private fun DocumentSnapshot.toBudgetLimits(): BudgetLimits {
+        val monthly = (get("monthlyLimit") as? Number)?.toDouble()
+        val categories = (get("categoryLimits") as? Map<*, *>)
+            ?.mapNotNull { (key, value) ->
+                val name = key as? String ?: return@mapNotNull null
+                val amount = (value as? Number)?.toDouble() ?: return@mapNotNull null
+                name to amount
+            }
+            ?.toMap()
+            ?: emptyMap()
+        // Dokumen lama belum punya riwayat: dianggap kosong (riwayat memakai batas sekarang).
+        val history = (get("monthlyHistory") as? Map<*, *>)
+            ?.mapNotNull { (key, value) ->
+                val month = key as? String ?: return@mapNotNull null
+                val amount = (value as? Number)?.toDouble() ?: return@mapNotNull null
+                month to amount
+            }
+            ?.toMap()
+            ?: emptyMap()
+        return BudgetLimits(monthlyLimit = monthly, categoryLimits = categories, monthlyHistory = history)
+    }
+
     private fun TransactionEntity.toFirestoreMap(): Map<String, Any?> = mapOf(
         "id" to id,
         "merchant" to merchant,
@@ -406,6 +557,9 @@ class CloudSyncRepository private constructor(context: Context) {
         private const val COLLECTION_TRANSACTIONS = "transactions"
         private const val COLLECTION_MERCHANT_MAPPINGS = "merchant_mappings"
         private const val COLLECTION_CATEGORY_BUDGETS = "category_budgets"
+        private const val COLLECTION_SETTINGS = "settings"
+        private const val DOC_BUDGET = "budget"
+        private const val DOC_CATEGORIES = "categories"
         private const val FIRESTORE_BATCH_LIMIT = 400
 
         @Volatile

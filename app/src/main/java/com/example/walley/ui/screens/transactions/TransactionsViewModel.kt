@@ -7,6 +7,8 @@ import androidx.lifecycle.viewModelScope
 import com.example.walley.data.local.entity.CategoryBudgetEntity
 import com.example.walley.data.local.entity.TransactionEntity
 import com.example.walley.data.repository.BudgetRepository
+import com.example.walley.data.repository.CategoryRepository
+import com.example.walley.model.CustomCategory
 import com.example.walley.data.repository.TransactionRepository
 import com.example.walley.model.BudgetLimits
 import com.example.walley.model.Category
@@ -31,6 +33,21 @@ class TransactionsViewModel(application: Application) : AndroidViewModel(applica
 
     private val repository = TransactionRepository(application)
     private val budgetRepository = BudgetRepository.getInstance(application)
+    private val categoryRepository = CategoryRepository.getInstance(application)
+
+    /** Kategori buatan pengguna (tanpa batas anggaran). */
+    val customCategories: StateFlow<List<CustomCategory>> = categoryRepository.customCategories
+
+    /** Menambah kategori kustom; hasil gagal berisi pesan untuk ditampilkan di dialog. */
+    fun addCustomCategory(name: String, iconKey: String): Result<CustomCategory> =
+        categoryRepository.addCategory(name, iconKey)
+
+    /** Menghapus kategori kustom; transaksinya dipindah ke "Lainnya". */
+    fun deleteCustomCategory(category: CustomCategory) {
+        viewModelScope.launch {
+            runCatching { categoryRepository.deleteCategory(category, repository) }
+        }
+    }
 
     /** Batas anggaran yang diatur pengguna; dipakai bersama oleh semua layar. */
     val budgetLimits: StateFlow<BudgetLimits> = budgetRepository.budgetLimits
@@ -124,9 +141,7 @@ class TransactionsViewModel(application: Application) : AndroidViewModel(applica
         DayGroupLabel.format(timestamp, System.currentTimeMillis(), fallbackFormat)
 
     private fun resolveCategoryId(categoryName: String): String {
-        return Category.DEFAULT_CATEGORIES
-            .firstOrNull { it.name.equals(categoryName, ignoreCase = true) }
-            ?.id ?: "cat_6"
+        return categoryRepository.resolveId(categoryName)
     }
 
     fun getTransactionById(id: String): Transaction? {

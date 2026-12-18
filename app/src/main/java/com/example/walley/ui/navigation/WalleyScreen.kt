@@ -1,20 +1,19 @@
 package com.example.walley.ui.navigation
 
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.AccountBalanceWallet
-import androidx.compose.material.icons.filled.PieChart
-import androidx.compose.material.icons.filled.ReceiptLong
-import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.annotation.DrawableRes
+import com.example.walley.R
 
-sealed class Screen(val route: String, val title: String? = null, val icon: ImageVector? = null) {
-    object Transactions : Screen("transactions", "Transaksi", Icons.Default.ReceiptLong)
-    object Summary : Screen("summary", "Ringkasan", Icons.Default.PieChart)
-    object Budget : Screen("budget", "Anggaran", Icons.Default.AccountBalanceWallet)
+/** [iconRes] hanya untuk tab bottom bar: ikon SVG `ic_*.xml` (AGENTS.md). */
+sealed class Screen(val route: String, val title: String? = null, @DrawableRes val iconRes: Int? = null) {
+    object Transactions : Screen("transactions", "Transaksi", R.drawable.ic_receipt)
+    object Summary : Screen("summary", "Ringkasan", R.drawable.ic_pie_chart)
+    object Budget : Screen("budget", "Anggaran", R.drawable.ic_wallet)
     
     object ReviewTransaction : Screen("review/{transactionId}", "Tinjau Transaksi") {
         fun createRoute(transactionId: String) = "review/$transactionId"
     }
     object AddTransaction : Screen("add", "Tambah Transaksi")
+    object BudgetHistory : Screen("budget/history", "Riwayat Anggaran")
     object AppSources : Screen("sources", "Sumber Transaksi")
     object Onboarding : Screen("onboarding", "Selamat Datang")
 }

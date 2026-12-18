@@ -25,12 +25,20 @@ object CategoryBreakdown {
     /** Kategori pengeluaran yang ditampilkan; nama lain digabung ke [OTHER] hanya untuk tampilan. */
     val DISPLAY_CATEGORIES = listOf("Makan & Minum", "Transport", "Belanja", "Hiburan", OTHER)
 
-    fun build(expenseByCategory: Map<String, Double>): List<CategoryShare> {
+    /**
+     * @param customCategories nama kategori buatan pengguna; tampil sebagai baris sendiri,
+     *   tidak digabung ke "Lainnya".
+     */
+    fun build(
+        expenseByCategory: Map<String, Double>,
+        customCategories: List<String> = emptyList()
+    ): List<CategoryShare> {
+        val displayCategories = DISPLAY_CATEGORIES.dropLast(1) + customCategories + OTHER
         // 1. Kategori di luar daftar tampilan digabung ke "Lainnya" agar jumlah baris = total pengeluaran.
         val merged = LinkedHashMap<String, Double>()
         expenseByCategory.forEach { (rawName, amount) ->
             if (amount <= 0.0) return@forEach
-            val name = DISPLAY_CATEGORIES.firstOrNull { it.equals(rawName.trim(), ignoreCase = true) } ?: OTHER
+            val name = displayCategories.firstOrNull { it.equals(rawName.trim(), ignoreCase = true) } ?: OTHER
             merged[name] = (merged[name] ?: 0.0) + amount
         }
         if (merged.isEmpty()) return emptyList()
@@ -38,7 +46,7 @@ object CategoryBreakdown {
         // 2. Urut dari nominal terbesar; nominal sama mengikuti urutan kategori tampilan.
         val sorted = merged.entries.sortedWith(
             compareByDescending<Map.Entry<String, Double>> { it.value }
-                .thenBy { DISPLAY_CATEGORIES.indexOf(it.key) }
+                .thenBy { displayCategories.indexOf(it.key) }
         )
         val total = sorted.sumOf { it.value }
 

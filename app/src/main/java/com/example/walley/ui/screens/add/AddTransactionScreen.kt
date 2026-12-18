@@ -10,6 +10,8 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.lifecycle.viewmodel.compose.viewModel
+import com.example.walley.ui.screens.transactions.TransactionsViewModel
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -23,6 +25,7 @@ import com.example.walley.model.Category
 import com.example.walley.model.TransactionType
 import com.example.walley.ui.components.TransactionDateTimeField
 import com.example.walley.ui.components.WalleyIcons
+import com.example.walley.ui.components.CategoryPicker
 import com.example.walley.ui.theme.*
 import com.example.walley.util.TransactionDateTime
 
@@ -37,7 +40,8 @@ fun AddTransactionScreen(
         categoryName: String,
         note: String,
         timestamp: Long
-    ) -> Unit
+    ) -> Unit,
+    viewModel: TransactionsViewModel = viewModel()
 ) {
     var merchant by remember { mutableStateOf("") }
     var amountText by remember { mutableStateOf("") }
@@ -125,7 +129,7 @@ fun AddTransactionScreen(
                             .weight(1f)
                             .height(44.dp)
                             .clip(RoundedCornerShape(8.dp))
-                            .background(if (selectedType == TransactionType.EXPENSE) WalleyDarkNavy else Color.Transparent)
+                            .background(if (selectedType == TransactionType.EXPENSE) SelectedFill else Color.Transparent)
                             .clickable {
                                 selectedType = TransactionType.EXPENSE
                                 if (selectedCategory == "Pemasukan") {
@@ -136,7 +140,7 @@ fun AddTransactionScreen(
                     ) {
                         Text(
                             text = "Pengeluaran",
-                            color = if (selectedType == TransactionType.EXPENSE) Color.White else TextDarkPrimary,
+                            color = if (selectedType == TransactionType.EXPENSE) OnSelectedFill else TextDarkPrimary,
                             fontSize = 14.sp,
                             fontWeight = FontWeight.Bold
                         )
@@ -147,7 +151,7 @@ fun AddTransactionScreen(
                             .weight(1f)
                             .height(44.dp)
                             .clip(RoundedCornerShape(8.dp))
-                            .background(if (selectedType == TransactionType.INCOME) WalleyDarkNavy else Color.Transparent)
+                            .background(if (selectedType == TransactionType.INCOME) SelectedFill else Color.Transparent)
                             .clickable {
                                 selectedType = TransactionType.INCOME
                                 selectedCategory = "Pemasukan"
@@ -156,7 +160,7 @@ fun AddTransactionScreen(
                     ) {
                         Text(
                             text = "Pemasukan",
-                            color = if (selectedType == TransactionType.INCOME) Color.White else TextDarkPrimary,
+                            color = if (selectedType == TransactionType.INCOME) OnSelectedFill else TextDarkPrimary,
                             fontSize = 14.sp,
                             fontWeight = FontWeight.Bold
                         )
@@ -218,31 +222,14 @@ fun AddTransactionScreen(
             Text("Kategori", color = TextDarkSecondary, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
             Spacer(modifier = Modifier.height(8.dp))
             
-            val categories = Category.DEFAULT_CATEGORIES
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                categories.chunked(3).forEach { row ->
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        row.forEach { cat ->
-                            val isSelected = selectedCategory == cat.name
-                            FilterChip(
-                                selected = isSelected,
-                                onClick = { selectedCategory = cat.name },
-                                label = { Text(cat.name, fontSize = 12.sp) },
-                                colors = FilterChipDefaults.filterChipColors(
-                                    selectedContainerColor = WalleyDarkNavy,
-                                    selectedLabelColor = Color.White,
-                                    containerColor = WalleyCardWhite,
-                                    labelColor = TextDarkPrimary
-                                ),
-                                modifier = Modifier.weight(1f)
-                            )
-                        }
-                    }
-                }
-            }
+            val customCategories by viewModel.customCategories.collectAsState()
+            CategoryPicker(
+                selectedCategory = selectedCategory,
+                onSelect = { selectedCategory = it },
+                customCategories = customCategories,
+                onAddCategory = { name, icon -> viewModel.addCustomCategory(name, icon) },
+                onDeleteCategory = { viewModel.deleteCustomCategory(it) }
+            )
 
             Spacer(modifier = Modifier.height(16.dp))
 

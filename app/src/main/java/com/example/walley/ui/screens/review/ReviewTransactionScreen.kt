@@ -22,10 +22,12 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.example.walley.R
+import com.example.walley.ui.components.CategoryPicker
 import com.example.walley.model.Category
 import com.example.walley.model.TransactionType
 import com.example.walley.ui.components.TransactionDateTimeField
 import com.example.walley.ui.screens.transactions.TransactionsViewModel
+import com.example.walley.ui.screens.transactions.formatRupiah
 import com.example.walley.ui.theme.*
 import com.example.walley.util.TransactionDateTime
 import java.text.SimpleDateFormat
@@ -60,6 +62,20 @@ fun ReviewTransactionScreen(
         mutableStateOf(tx?.timestamp?.takeIf { it > 0L } ?: System.currentTimeMillis())
     }
     var dateTimeError by remember { mutableStateOf<String?>(null) }
+    var showDeleteConfirm by remember { mutableStateOf(false) }
+
+    if (showDeleteConfirm && tx != null) {
+        DeleteTransactionDialog(
+            merchant = tx.merchant,
+            amount = tx.amount,
+            onConfirm = {
+                showDeleteConfirm = false
+                viewModel.deleteTransaction(tx.id)
+                onBack()
+            },
+            onDismiss = { showDeleteConfirm = false }
+        )
+    }
 
     val localeId = remember { Locale("id", "ID") }
     val timeLabel = remember(tx?.timestamp) {
@@ -98,10 +114,7 @@ fun ReviewTransactionScreen(
                 ) {
                     TextButton(
                         onClick = {
-                            if (tx != null) {
-                                viewModel.deleteTransaction(tx.id)
-                            }
-                            onBack()
+                            if (tx != null) showDeleteConfirm = true else onBack()
                         }
                     ) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -162,7 +175,7 @@ fun ReviewTransactionScreen(
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Surface(
                     shape = CircleShape,
-                    color = Color(0xFFE2E8F0),
+                    color = BadgeManualBg,
                     modifier = Modifier.size(28.dp)
                 ) {
                     Box(contentAlignment = Alignment.Center) {
@@ -260,7 +273,7 @@ fun ReviewTransactionScreen(
                             .weight(1f)
                             .height(44.dp)
                             .clip(RoundedCornerShape(8.dp))
-                            .background(if (selectedType == TransactionType.EXPENSE) WalleyDarkNavy else Color.Transparent)
+                            .background(if (selectedType == TransactionType.EXPENSE) SelectedFill else Color.Transparent)
                             .clickable {
                                 selectedType = TransactionType.EXPENSE
                                 if (selectedCategory == "Pemasukan") {
@@ -271,7 +284,7 @@ fun ReviewTransactionScreen(
                     ) {
                         Text(
                             text = "Keluar",
-                            color = if (selectedType == TransactionType.EXPENSE) Color.White else TextDarkPrimary,
+                            color = if (selectedType == TransactionType.EXPENSE) OnSelectedFill else TextDarkPrimary,
                             fontSize = 14.sp,
                             fontWeight = FontWeight.Bold
                         )
@@ -282,7 +295,7 @@ fun ReviewTransactionScreen(
                             .weight(1f)
                             .height(44.dp)
                             .clip(RoundedCornerShape(8.dp))
-                            .background(if (selectedType == TransactionType.INCOME) WalleyDarkNavy else Color.Transparent)
+                            .background(if (selectedType == TransactionType.INCOME) SelectedFill else Color.Transparent)
                             .clickable {
                                 selectedType = TransactionType.INCOME
                                 selectedCategory = "Pemasukan"
@@ -291,7 +304,7 @@ fun ReviewTransactionScreen(
                     ) {
                         Text(
                             text = "Masuk",
-                            color = if (selectedType == TransactionType.INCOME) Color.White else TextDarkPrimary,
+                            color = if (selectedType == TransactionType.INCOME) OnSelectedFill else TextDarkPrimary,
                             fontSize = 14.sp,
                             fontWeight = FontWeight.Bold
                         )
@@ -304,31 +317,14 @@ fun ReviewTransactionScreen(
             // Kategori Grid
             Text("Kategori", color = TextDarkSecondary, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
             Spacer(modifier = Modifier.height(8.dp))
-            val categories = Category.DEFAULT_CATEGORIES
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                categories.chunked(3).forEach { row ->
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        row.forEach { cat ->
-                            val isSelected = selectedCategory == cat.name
-                            FilterChip(
-                                selected = isSelected,
-                                onClick = { selectedCategory = cat.name },
-                                label = { Text(cat.name, fontSize = 12.sp) },
-                                colors = FilterChipDefaults.filterChipColors(
-                                    selectedContainerColor = WalleyDarkNavy,
-                                    selectedLabelColor = Color.White,
-                                    containerColor = WalleyCardWhite,
-                                    labelColor = TextDarkPrimary
-                                ),
-                                modifier = Modifier.weight(1f)
-                            )
-                        }
-                    }
-                }
-            }
+            val customCategories by viewModel.customCategories.collectAsState()
+            CategoryPicker(
+                selectedCategory = selectedCategory,
+                onSelect = { selectedCategory = it },
+                customCategories = customCategories,
+                onAddCategory = { name, icon -> viewModel.addCustomCategory(name, icon) },
+                onDeleteCategory = { viewModel.deleteCustomCategory(it) }
+            )
 
             Spacer(modifier = Modifier.height(20.dp))
 
@@ -366,4 +362,57 @@ fun ReviewTransactionScreen(
             Spacer(modifier = Modifier.height(30.dp))
         }
     }
+}
+
+/** Konfirmasi sebelum transaksi dihapus, supaya tidak terhapus karena salah tekan. */
+@Composable
+private fun DeleteTransactionDialog(
+    merchant: String,
+    amount: Double,
+    onConfirm: () -> Unit,
+    onDismiss: () -> Unit
+) {
+    val name = merchant.ifBlank { "ini" }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        containerColor = WalleyCardWhite,
+        icon = {
+            Icon(
+                painter = painterResource(R.drawable.ic_trash),
+                contentDescription = null,
+                tint = ExpenseRed,
+                modifier = Modifier.size(24.dp)
+            )
+        },
+        title = {
+            Text(
+                "Yakin hapus transaksi?",
+                color = TextDarkPrimary,
+                fontSize = 18.sp,
+                fontWeight = FontWeight.Bold
+            )
+        },
+        text = {
+            Text(
+                "Transaksi $name sebesar ${formatRupiah(amount)} akan dihapus dan tidak bisa dikembalikan.",
+                color = TextDarkSecondary,
+                fontSize = 14.sp,
+                lineHeight = 20.sp
+            )
+        },
+        confirmButton = {
+            Button(
+                onClick = onConfirm,
+                colors = ButtonDefaults.buttonColors(containerColor = ExpenseRed, contentColor = Color.White),
+                shape = RoundedCornerShape(10.dp)
+            ) {
+                Text("Hapus", fontWeight = FontWeight.Bold)
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) {
+                Text("Batal", color = TextDarkSecondary, fontWeight = FontWeight.SemiBold)
+            }
+        }
+    )
 }
