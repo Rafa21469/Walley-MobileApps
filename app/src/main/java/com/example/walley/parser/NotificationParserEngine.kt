@@ -206,15 +206,15 @@ object NotificationParserEngine {
 
     /**
      * Aturan routing transaksi otomatis:
-     * - EMAIL (Gmail): HANYA mencatat pemasukan (transfer masuk dari bank resmi).
-     * - M_BANKING: HANYA mencatat pengeluaran (pemasukan bank diambil eksklusif dari Gmail agar tidak tercampur notif random).
+     * - EMAIL (Gmail): Mencatat pemasukan maupun pengeluaran dari notifikasi email bank resmi.
+     * - M_BANKING: Mencatat pemasukan maupun pengeluaran (deduplikasi lintas sumber ditangani listener).
      * - E_WALLET: Mencatat baik pemasukan maupun pengeluaran.
      */
     fun shouldRecordTransaction(rule: SupportedAppRule, parsed: ParsedTransaction): Boolean {
         if (parsed.amount <= 0.0) return false
         return when (rule.category) {
-            SourceCategory.EMAIL -> parsed.type == com.example.walley.model.TransactionType.INCOME
-            SourceCategory.M_BANKING -> parsed.type == com.example.walley.model.TransactionType.EXPENSE
+            SourceCategory.EMAIL -> true
+            SourceCategory.M_BANKING -> true
             SourceCategory.E_WALLET -> true
         }
     }

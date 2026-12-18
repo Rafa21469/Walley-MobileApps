@@ -10,6 +10,7 @@ import com.example.walley.data.repository.TransactionRepository
 import com.example.walley.model.Category
 import com.example.walley.model.SourceCategory
 import com.example.walley.model.TransactionType
+import com.example.walley.parser.GmailBankTransferParser
 import com.example.walley.parser.NotificationParserEngine
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -43,37 +44,53 @@ class WalleyNotificationListenerService : NotificationListenerService() {
         }
 
         val extras = notification.extras ?: return
-        // Gunakan getCharSequence agar SpannableString tidak jadi null, dan gabungkan subjek + isi jika berbeda (penting untuk Gmail)
+        // Gunakan getCharSequence agar SpannableString tidak jadi null, dan gabungkan subjek + isi + text lines (penting untuk Gmail InboxStyle)
         val title = extras.getCharSequence(Notification.EXTRA_TITLE)?.toString()?.trim() ?: ""
         val bigText = extras.getCharSequence(Notification.EXTRA_BIG_TEXT)?.toString()?.trim() ?: ""
         val smallText = extras.getCharSequence(Notification.EXTRA_TEXT)?.toString()?.trim() ?: ""
-        val text = when {
-            bigText.isBlank() -> smallText
-            smallText.isBlank() -> bigText
-            bigText.contains(smallText, ignoreCase = true) -> bigText
-            else -> "$smallText\n$bigText"
+        val textLines = extras.getCharSequenceArray(Notification.EXTRA_TEXT_LINES)
+            ?.mapNotNull { it?.toString()?.trim()?.takeIf { line -> line.isNotBlank() } }
+            ?: emptyList()
+        val combinedParts = linkedSetOf<String>()
+        if (smallText.isNotBlank()) combinedParts.add(smallText)
+        if (bigText.isNotBlank() && combinedParts.none { it.contains(bigText, ignoreCase = true) }) {
+            if (smallText.isNotBlank() && bigText.contains(smallText, ignoreCase = true)) {
+                combinedParts.clear()
+            }
+            combinedParts.add(bigText)
         }
+        textLines.forEach { line ->
+            if (combinedParts.none { it.contains(line, ignoreCase = true) }) {
+                combinedParts.add(line)
+            }
+        }
+        val text = combinedParts.joinToString("\n")
 
         if (title.isBlank() && text.isBlank()) return
 
         Log.d("WalleyService", "Notifikasi masuk dari $packageName (${appRule.displayName}): $title | $text")
 
         val parsed = NotificationParserEngine.parseNotification(packageName, title, text)
+        val unparsedGmailHint = if (appRule.category == SourceCategory.EMAIL && parsed == null) {
+            GmailBankTransferParser().detectUnparsedBankTransaction(title, text)
+        } else {
+            null
+        }
 
         // Terapkan aturan routing sumber:
-        // - Gmail (EMAIL): HANYA catat jika ter-parse jelas sebagai INCOME transfer bank (tanpa fallback needsReview)
-        // - M_BANKING: HANYA catat pengeluaran; pemasukan dari notifikasi app bank diabaikan (diambil dari Gmail)
-        // - E_WALLET: catat pemasukan & pengeluaran yang valid
+        // - Gmail (EMAIL): catat pemasukan & pengeluaran bank resmi; jika cuplikan terpotong, simpan sebagai Perlu ditinjau
+        // - M_BANKING & E_WALLET: catat pemasukan & pengeluaran yang valid
         if (appRule.category == SourceCategory.EMAIL) {
-            if (parsed == null || !NotificationParserEngine.shouldRecordTransaction(appRule, parsed)) {
-                Log.d("WalleyService", "Mengabaikan email Gmail non-transfer masuk bank")
+            if (parsed == null && unparsedGmailHint == null) {
+                Log.d("WalleyService", "Mengabaikan email Gmail non-transaksi bank")
+                return
+            }
+            if (parsed != null && !NotificationParserEngine.shouldRecordTransaction(appRule, parsed)) {
+                Log.d("WalleyService", "Mengabaikan email Gmail tidak valid")
                 return
             }
         } else if (parsed != null && !NotificationParserEngine.shouldRecordTransaction(appRule, parsed)) {
-            Log.d(
-                "WalleyService",
-                "Mengabaikan transaksi ${parsed.type} dari ${appRule.displayName} (pemasukan bank hanya diambil dari Gmail)"
-            )
+            Log.d("WalleyService", "Mengabaikan transaksi ${parsed.type} dari ${appRule.displayName}")
             return
         }
 
@@ -90,14 +107,32 @@ class WalleyNotificationListenerService : NotificationListenerService() {
             Log.d("WalleyService", "Mengabaikan notifikasi duplikat dalam 10 detik: $dupKey")
             return
         }
+
+        // Deduplikasi lintas sumber (aplikasi m-banking + Gmail) dalam jendela 2 menit untuk nominal & arah yang sama
+        val crossSourceKey = if (parsed != null &&
+            (appRule.category == SourceCategory.EMAIL || appRule.category == SourceCategory.M_BANKING)
+        ) {
+            "BANK_TX|${parsed.type.name}|${parsed.amount.toLong()}"
+        } else {
+            null
+        }
+        if (crossSourceKey != null) {
+            val lastCrossSeen = recentNotifications[crossSourceKey]
+            if (lastCrossSeen != null && (now - lastCrossSeen) < CROSS_SOURCE_DEDUP_WINDOW_MS) {
+                Log.d("WalleyService", "Mengabaikan duplikat lintas sumber m-banking/Gmail: $crossSourceKey")
+                return
+            }
+            recentNotifications[crossSourceKey] = now
+        }
+
         recentNotifications[dupKey] = now
         if (recentNotifications.size > 100) {
-            recentNotifications.entries.removeIf { now - it.value > DEDUP_WINDOW_MS * 6 }
+            recentNotifications.entries.removeIf { now - it.value > CROSS_SOURCE_DEDUP_WINDOW_MS * 2 }
         }
 
         // Jika tidak ter-parse: hanya simpan needsReview jika benar-benar terlihat seperti pengeluaran nyata
-        // (JANGAN pernah menyimpan notif random yang tidak ter-parse sebagai INCOME)
-        if (parsed == null && !looksLikeUnparsedExpense("$title $text")) {
+        // atau email bukti transaksi bank yang cuplikannya terpotong
+        if (parsed == null && unparsedGmailHint == null && !looksLikeUnparsedExpense("$title $text")) {
             Log.d("WalleyService", "Mengabaikan notifikasi non-transaksi / acak dari $packageName")
             return
         }
@@ -134,6 +169,25 @@ class WalleyNotificationListenerService : NotificationListenerService() {
                     repo.insertTransaction(entity)
                     sourceRepo.updateLastReadTime(appRule.id, now)
                     Log.d("WalleyService", "Transaksi otomatis berhasil dicatat: ${parsed.type} ${parsed.merchant} - ${parsed.amount}")
+                } else if (unparsedGmailHint != null) {
+                    val fallbackCategory = if (unparsedGmailHint.likelyType == TransactionType.INCOME) "Pemasukan" else "Lainnya"
+                    val entity = TransactionEntity(
+                        id = UUID.randomUUID().toString(),
+                        merchant = unparsedGmailHint.fallbackMerchant,
+                        amount = 0.0,
+                        type = unparsedGmailHint.likelyType.name,
+                        categoryId = resolveCategoryId(fallbackCategory),
+                        categoryName = fallbackCategory,
+                        timestamp = now,
+                        dayGroup = "Hari ini",
+                        isAutoParsed = true,
+                        needsReview = true,
+                        sourceAppName = "Gmail • ${unparsedGmailHint.bankName}",
+                        rawText = "$title: $text"
+                    )
+                    repo.insertTransaction(entity)
+                    sourceRepo.updateLastReadTime(appRule.id, now)
+                    Log.d("WalleyService", "Email transaksi bank terpotong di notifikasi Gmail, ditandai Perlu Ditinjau")
                 } else {
                     val entity = TransactionEntity(
                         id = UUID.randomUUID().toString(),
@@ -202,5 +256,6 @@ class WalleyNotificationListenerService : NotificationListenerService() {
 
     companion object {
         private const val DEDUP_WINDOW_MS = 10_000L
+        private const val CROSS_SOURCE_DEDUP_WINDOW_MS = 120_000L
     }
 }

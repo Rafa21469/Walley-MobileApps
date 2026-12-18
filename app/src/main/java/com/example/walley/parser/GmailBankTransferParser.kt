@@ -4,15 +4,22 @@ import com.example.walley.model.TransactionType
 import java.util.regex.Pattern
 
 /**
- * Parser khusus notifikasi Gmail untuk mendeteksi HANYA pemasukan berupa
- * transfer uang dari orang/pihak lain yang dikirim oleh bank resmi Indonesia
+ * Parser khusus notifikasi Gmail untuk mendeteksi transaksi keuangan (baik pemasukan
+ * transfer masuk maupun pengeluaran transfer keluar / QRIS / pembayaran / debit)
+ * yang dikirim oleh bank resmi Indonesia
  * (prioritas Bank Mandiri / Livin' by Mandiri, serta BCA, BNI, BRI, SeaBank,
  * Bank Jago, BSI, CIMB Niaga, Permata, Jenius, Danamon, OCBC, dll.).
  *
- * Email promo, OTP, e-statement, tagihan, bunga/cashback, transfer keluar,
+ * Email promo, OTP, e-statement, tagihan kartu kredit, bunga/cashback,
  * maupun email pribadi non-bank selalu diabaikan (mengembalikan null).
  */
 class GmailBankTransferParser : AppNotificationParser {
+
+    data class UnparsedBankEmailHint(
+        val bankName: String,
+        val likelyType: TransactionType,
+        val fallbackMerchant: String
+    )
 
     private data class BankSignature(
         val displayName: String,
@@ -36,7 +43,7 @@ class GmailBankTransferParser : AppNotificationParser {
         // 2. Pastikan notifikasi email benar-benar berasal dari bank resmi yang dikenal
         val bankName = detectBankName(lowerTitle, lowerText) ?: return null
 
-        // 3. Abaikan OTP, keamanan, promo, e-statement, bunga, cashback, dan tagihan
+        // 3. Abaikan OTP, keamanan, promo, e-statement, bunga, cashback, dan tagihan kartu kredit
         if (isNonTransferBankEmail(lowerRaw)) return null
 
         // 4. Bersihkan kalimat penutup ("Terima kasih..."), sisa saldo, biaya admin, dll.
@@ -44,29 +51,97 @@ class GmailBankTransferParser : AppNotificationParser {
         val cleaned = stripBalanceAndTrailingInfo(withoutPoliteClosing)
         val lowerCleaned = cleaned.lowercase()
 
-        // 5. Tolak transaksi keluar / debit / pembayaran
-        if (isOutgoingOrDebitTransaction(lowerCleaned)) return null
-
-        // 6. Wajib ada sinyal eksplisit transfer masuk / dana dikreditkan dari pihak lain
-        if (!hasIncomingTransferSignal(lowerCleaned)) return null
-
-        // 7. Wajib ada nominal uang yang valid (> 0)
-        val amount = extractTransferAmount(cleaned).takeIf { it > 0.0 } ?: return null
-
-        // 8. Ekstrak nama pengirim
-        val sender = extractSenderName(cleaned, cleanText, bankName)
-        val merchant = if (sender != null) {
-            "Transfer dari $sender"
-        } else {
-            "Transfer Masuk $bankName"
+        // 5. Deteksi arah transaksi: EXPENSE (keluar/debit/pembayaran) vs INCOME (masuk/kredit)
+        val isOutgoing = isOutgoingOrDebitTransaction(lowerCleaned)
+        val isIncoming = hasIncomingTransferSignal(lowerCleaned)
+        val type = when {
+            isOutgoing -> TransactionType.EXPENSE
+            isIncoming -> TransactionType.INCOME
+            else -> return null
         }
 
-        return ParsedTransaction(
-            merchant = merchant,
-            amount = amount,
-            type = TransactionType.INCOME,
-            suggestedCategoryName = "Pemasukan",
-            sourceLabelOverride = "Gmail • $bankName"
+        // 6. Wajib ada nominal uang yang valid (> 0)
+        val amount = extractTransferAmount(cleaned).takeIf { it > 0.0 } ?: return null
+
+        // 7. Ekstrak nama pihak (pengirim untuk pemasukan, penerima/merchant untuk pengeluaran)
+        return if (type == TransactionType.INCOME) {
+            val sender = extractSenderName(cleaned, cleanText, bankName)
+            val merchant = if (sender != null) {
+                "Transfer dari $sender"
+            } else {
+                "Transfer Masuk $bankName"
+            }
+            ParsedTransaction(
+                merchant = merchant,
+                amount = amount,
+                type = TransactionType.INCOME,
+                suggestedCategoryName = "Pemasukan",
+                sourceLabelOverride = "Gmail • $bankName"
+            )
+        } else {
+            val merchant = extractOutgoingTarget(cleaned, lowerCleaned, bankName)
+            val category = guessExpenseCategory(merchant, cleaned)
+            ParsedTransaction(
+                merchant = merchant,
+                amount = amount,
+                type = TransactionType.EXPENSE,
+                suggestedCategoryName = category,
+                sourceLabelOverride = "Gmail • $bankName"
+            )
+        }
+    }
+
+    /**
+     * Mendeteksi email bukti/notifikasi transaksi dari bank resmi yang cuplikan notifikasi
+     * Gmail-nya terpotong sebelum nominal muncul, agar bisa disimpan sebagai "Perlu ditinjau"
+     * alih-alih hilang diam-diam.
+     */
+    fun detectUnparsedBankTransaction(title: String, text: String): UnparsedBankEmailHint? {
+        val cleanTitle = title.trim()
+        val cleanText = text.trim()
+        val rawFull = "$cleanTitle\n$cleanText".trim()
+        if (rawFull.isBlank()) return null
+
+        val lowerTitle = cleanTitle.lowercase()
+        val lowerText = cleanText.lowercase()
+        val lowerRaw = rawFull.lowercase()
+
+        if (isPersonalOrForwardedEmail(lowerTitle, lowerText)) return null
+        val bankName = detectBankName(lowerTitle, lowerText) ?: return null
+        if (isNonTransferBankEmail(lowerRaw)) return null
+
+        val cleaned = stripBalanceAndTrailingInfo(stripPoliteClosing(rawFull))
+        val lowerCleaned = cleaned.lowercase()
+
+        val hasReceiptSubject = listOf(
+            "bukti transaksi", "notifikasi transaksi", "informasi transaksi",
+            "resi transaksi", "e-receipt", "receipt", "transaksi berhasil",
+            "transfer berhasil", "pembayaran berhasil", "pembelian berhasil",
+            "top up berhasil", "isi saldo berhasil", "tarik tunai berhasil",
+            "mutasi rekening", "notifikasi mutasi", "transaction notification"
+        ).any { lowerCleaned.contains(it) } ||
+            Regex("\\b(?:transfer|pembayaran|pembelian|top\\s*up|qris|bi[\\s-]?fast)\\b[^\\n]*\\b(?:berhasil|sukses|successful)\\b", RegexOption.IGNORE_CASE)
+                .containsMatchIn(lowerCleaned)
+
+        val isIncoming = hasIncomingTransferSignal(lowerCleaned)
+        val isOutgoing = isOutgoingOrDebitTransaction(lowerCleaned)
+
+        if (!hasReceiptSubject && !isIncoming && !isOutgoing) return null
+
+        val likelyType = when {
+            isOutgoing -> TransactionType.EXPENSE
+            isIncoming -> TransactionType.INCOME
+            else -> TransactionType.EXPENSE
+        }
+        val fallbackMerchant = if (likelyType == TransactionType.INCOME) {
+            "Transfer Masuk $bankName"
+        } else {
+            "Transaksi $bankName"
+        }
+        return UnparsedBankEmailHint(
+            bankName = bankName,
+            likelyType = likelyType,
+            fallbackMerchant = fallbackMerchant
         )
     }
 
@@ -149,13 +224,18 @@ class GmailBankTransferParser : AppNotificationParser {
             return true
         }
 
+        // Jika ada field penerima/merchant/tujuan transfer (tanpa sinyal masuk eksplisit)
+        val hasExplicitIncoming = hasIncomingTransferSignal(lower)
+        if (!hasExplicitIncoming && Regex("\\b(?:nama\\s+penerima|penerima|tujuan\\s+transfer|rekening\\s+tujuan|nama\\s+merchant|merchant|beneficiary(?:\\s+name)?|recipient)\\s*[:\\-]\\s*[^\\n]+", RegexOption.IGNORE_CASE).containsMatchIn(lower)) {
+            return true
+        }
+
         // Jika ada pola "transfer ... ke <Pihak Lain>" yang BUKAN ke rekening sendiri ("ke rekening anda/mandiri/tabungan/sendiri")
         val hasOutgoingTarget = Regex(
             "\\btransfer\\b[^\\n]*\\bke\\s+(?!rekening\\s+(?:anda|kamu|mandiri|bca|bni|bri|bsi|seabank|jago|cimb|permata|tabungan)|tabungan\\s+(?:anda|kamu)|no\\.?\\s*rek(?:ening)?\\s+(?:anda|kamu)|saldo\\s+(?:anda|kamu))",
             RegexOption.IGNORE_CASE
         ).containsMatchIn(lower)
 
-        val hasExplicitIncoming = hasIncomingTransferSignal(lower)
         if (hasOutgoingTarget && !hasExplicitIncoming) {
             return true
         }
@@ -222,9 +302,9 @@ class GmailBankTransferParser : AppNotificationParser {
     }
 
     private fun extractTransferAmount(cleanedText: String): Double {
-        // 1. Prioritaskan baris terstruktur seperti "Nominal: Rp 500.000,00" atau "Amount: IDR 1,500,000.00"
+        // 1. Prioritaskan baris terstruktur seperti "Nominal: Rp 500.000,00" atau "Total Bayar: Rp 45.000"
         val labeledPattern = Pattern.compile(
-            "(?:nominal(?:\\s+transfer)?|jumlah(?:\\s+transfer|\\s+dana)?|total\\s+transfer|amount|nilai\\s+transfer)\\s*[:\\-]\\s*$AMOUNT_REGEX",
+            "(?:nominal(?:\\s+transfer|\\s+transaksi)?|jumlah(?:\\s+transfer|\\s+dana|\\s+transaksi)?|total(?:\\s+transfer|\\s+bayar|\\s+pembayaran|\\s+transaksi)?|amount|nilai(?:\\s+transfer|\\s+transaksi)?)\\s*[:\\-]\\s*$AMOUNT_REGEX",
             Pattern.CASE_INSENSITIVE
         )
         val labeledMatcher = labeledPattern.matcher(cleanedText)
@@ -235,6 +315,57 @@ class GmailBankTransferParser : AppNotificationParser {
 
         // 2. Fallback: nominal pertama dengan prefix Rp / IDR
         return extractFirstAmount(cleanedText)
+    }
+
+    private fun extractOutgoingTarget(cleanedText: String, lowerCleaned: String, bankName: String): String {
+        val isTransfer = (lowerCleaned.contains("transfer") || lowerCleaned.contains("mengirim") || lowerCleaned.contains("sent")) &&
+            !lowerCleaned.contains("qris") && !lowerCleaned.contains("pembayaran") && !lowerCleaned.contains("pembelian")
+
+        // 1. Format key-value terstruktur pada email struk bank
+        val labeledPatterns = listOf(
+            Pattern.compile("(?:nama\\s+penerima|penerima|tujuan\\s+transfer|rekening\\s+tujuan|beneficiary(?:\\s+name)?|recipient|to\\s+account)\\s*[:\\-]\\s*([^\\n]+)", Pattern.CASE_INSENSITIVE),
+            Pattern.compile("(?:nama\\s+merchant|merchant|penyedia\\s+jasa|biller)\\s*[:\\-]\\s*([^\\n]+)", Pattern.CASE_INSENSITIVE)
+        )
+        for (pattern in labeledPatterns) {
+            val matcher = pattern.matcher(cleanedText)
+            if (matcher.find()) {
+                val candidate = sanitizeEmailSender(matcher.group(1), bankName)
+                if (candidate != null) {
+                    return if (isTransfer && !candidate.lowercase().startsWith("transfer")) {
+                        "Transfer ke $candidate"
+                    } else {
+                        candidate
+                    }
+                }
+            }
+        }
+
+        // 2. Format kalimat natural: "ke <Penerima/Merchant>" atau "di <Merchant>"
+        val naturalPatterns = listOf(
+            Pattern.compile("\\b(?:di\\s+merchant|ke\\s+merchant|di|ke|to|at)\\s+(?:rekening\\s+)?([^\\n]+)", Pattern.CASE_INSENSITIVE)
+        )
+        for (pattern in naturalPatterns) {
+            val matcher = pattern.matcher(cleanedText)
+            if (matcher.find()) {
+                val candidate = sanitizeEmailSender(matcher.group(1), bankName)
+                if (candidate != null) {
+                    return if (isTransfer && !candidate.lowercase().startsWith("transfer")) {
+                        "Transfer ke $candidate"
+                    } else {
+                        candidate
+                    }
+                }
+            }
+        }
+
+        // 3. Fallback deskriptif
+        return when {
+            lowerCleaned.contains("qris") -> "QRIS $bankName"
+            lowerCleaned.contains("tarik tunai") -> "Tarik Tunai $bankName"
+            lowerCleaned.contains("top up") || lowerCleaned.contains("isi saldo") -> "Top Up $bankName"
+            isTransfer -> "Transfer Keluar $bankName"
+            else -> "Transaksi $bankName"
+        }
     }
 
     private fun extractSenderName(cleanedText: String, rawBody: String, bankName: String): String? {
