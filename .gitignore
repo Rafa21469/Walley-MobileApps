@@ -16,3 +16,6 @@ local.properties
 
 # VS Code local settings
 .vscode/
+
+# Firebase config (bagikan secara pribadi ke tim, jangan di-commit ke repo publik)
+app/google-services.json
