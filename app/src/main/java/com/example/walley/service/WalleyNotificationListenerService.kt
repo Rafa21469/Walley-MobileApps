@@ -12,6 +12,7 @@ import com.example.walley.model.SourceCategory
 import com.example.walley.model.TransactionType
 import com.example.walley.parser.GmailBankTransferParser
 import com.example.walley.parser.NotificationParserEngine
+import com.example.walley.util.NotificationPermissionHelper
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -23,6 +24,12 @@ class WalleyNotificationListenerService : NotificationListenerService() {
 
     private val serviceScope = CoroutineScope(Dispatchers.IO + SupervisorJob())
     private val recentNotifications = ConcurrentHashMap<String, Long>()
+
+    override fun onListenerDisconnected() {
+        super.onListenerDisconnected()
+        Log.d("WalleyService", "NotificationListenerService terputus, meminta rebind otomatis")
+        NotificationPermissionHelper.requestNotificationListenerRebind(applicationContext)
+    }
 
     override fun onNotificationPosted(sbn: StatusBarNotification?) {
         super.onNotificationPosted(sbn)

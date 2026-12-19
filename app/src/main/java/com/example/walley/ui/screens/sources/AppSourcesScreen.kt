@@ -22,6 +22,9 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.example.walley.R
 import com.example.walley.data.repository.AppSourceRepository
 import com.example.walley.model.AppSource
@@ -31,6 +34,7 @@ import com.example.walley.model.SyncState
 import com.example.walley.ui.auth.AuthUiState
 import com.example.walley.ui.components.WalleyIcons
 import com.example.walley.ui.theme.*
+import com.example.walley.util.NotificationPermissionHelper
 import kotlinx.coroutines.launch
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -47,8 +51,32 @@ fun AppSourcesScreen(
     onBack: () -> Unit
 ) {
     val context = LocalContext.current
+    val lifecycleOwner = LocalLifecycleOwner.current
     val repository = remember(context) { AppSourceRepository(context) }
     val scope = rememberCoroutineScope()
+
+    var hasNotificationAccess by remember {
+        mutableStateOf(NotificationPermissionHelper.isNotificationAccessGranted(context))
+    }
+    var isBatteryUnrestricted by remember {
+        mutableStateOf(NotificationPermissionHelper.isIgnoringBatteryOptimizations(context))
+    }
+
+    DisposableEffect(lifecycleOwner, context) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) {
+                hasNotificationAccess = NotificationPermissionHelper.isNotificationAccessGranted(context)
+                isBatteryUnrestricted = NotificationPermissionHelper.isIgnoringBatteryOptimizations(context)
+                if (hasNotificationAccess) {
+                    NotificationPermissionHelper.requestNotificationListenerRebind(context)
+                }
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose {
+            lifecycleOwner.lifecycle.removeObserver(observer)
+        }
+    }
 
     LaunchedEffect(repository) {
         repository.ensureLoaded()
@@ -138,7 +166,29 @@ fun AppSourcesScreen(
 
             item {
                 Text(
-                    text = "Pemasukan transfer bank (Mandiri & bank lain) dibaca dari notifikasi Gmail. E-wallet mencatat pemasukan & pengeluaran, sedangkan m-banking hanya mencatat pengeluaran.",
+                    text = "Keandalan Latar Belakang",
+                    color = TextDarkSecondary,
+                    fontSize = 13.sp,
+                    fontWeight = FontWeight.SemiBold
+                )
+            }
+
+            item {
+                BackgroundReliabilityCard(
+                    hasNotificationAccess = hasNotificationAccess,
+                    isBatteryUnrestricted = isBatteryUnrestricted,
+                    onOpenNotificationSettings = {
+                        NotificationPermissionHelper.openNotificationAccessSettings(context)
+                    },
+                    onOpenBatterySettings = {
+                        NotificationPermissionHelper.openBatteryOptimizationSettings(context)
+                    }
+                )
+            }
+
+            item {
+                Text(
+                    text = "Walley membaca transaksi masuk dan keluar dari notifikasi Gmail bank resmi, e-wallet, dan mobile banking yang Anda aktifkan di bawah ini.",
                     color = TextDarkSecondary,
                     fontSize = 14.sp
                 )
@@ -152,7 +202,7 @@ fun AppSourcesScreen(
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Text("Email (Pemasukan Transfer Bank)", color = TextDarkSecondary, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                        Text("Email (Notifikasi Bank via Gmail)", color = TextDarkSecondary, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
                         Text("$selectedCount sumber aktif", color = TextDarkMuted, fontSize = 12.sp)
                     }
                 }
@@ -168,7 +218,7 @@ fun AppSourcesScreen(
                                 AppSourceItemRow(
                                     appSource = app,
                                     subtitleOverride = if (app.isEnabled && app.lastReadNotificationTime == null) {
-                                        "Hanya transfer masuk bank (Mandiri & lainnya)"
+                                        "Transfer masuk & keluar bank resmi via Gmail"
                                     } else null,
                                     onToggle = { isEnabled ->
                                         scope.launch {
@@ -225,7 +275,7 @@ fun AppSourcesScreen(
 
             // Mobile Banking Section
             item {
-                Text("Mobile banking & bank digital (Pengeluaran)", color = TextDarkSecondary, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                Text("Mobile banking & bank digital (Pemasukan & Pengeluaran)", color = TextDarkSecondary, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
             }
 
             item {
@@ -631,6 +681,136 @@ private fun AccountSyncCard(
                         Text("Hubungkan Akun Google", fontSize = 14.sp, fontWeight = FontWeight.Bold)
                     }
                 }
+            }
+        }
+    }
+}
+
+@Composable
+private fun BackgroundReliabilityCard(
+    hasNotificationAccess: Boolean,
+    isBatteryUnrestricted: Boolean,
+    onOpenNotificationSettings: () -> Unit,
+    onOpenBatterySettings: () -> Unit
+) {
+    Card(
+        colors = CardDefaults.cardColors(containerColor = WalleyCardWhite),
+        shape = RoundedCornerShape(16.dp),
+        modifier = Modifier
+            .fillMaxWidth()
+            .border(1.dp, WalleyCardBorder, RoundedCornerShape(16.dp))
+    ) {
+        Column(modifier = Modifier.fillMaxWidth()) {
+            // Baris 1: Toggle Akses Notifikasi
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clickable { onOpenNotificationSettings() }
+                    .padding(16.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(36.dp)
+                        .clip(CircleShape)
+                        .background(if (hasNotificationAccess) WalleyCyan.copy(alpha = 0.12f) else BadgeReviewBg),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        painter = painterResource(
+                            id = if (hasNotificationAccess) R.drawable.ic_check_circle else R.drawable.ic_alert_triangle
+                        ),
+                        contentDescription = "Status akses notifikasi",
+                        tint = if (hasNotificationAccess) WalleyCyan else BadgeReviewText,
+                        modifier = Modifier.size(18.dp)
+                    )
+                }
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = "Akses Notifikasi",
+                        color = TextDarkPrimary,
+                        fontSize = 14.sp,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                    Text(
+                        text = if (hasNotificationAccess) {
+                            "Aktif. Ketuk untuk membuka pengaturan sistem."
+                        } else {
+                            "Nonaktif. Aktifkan agar transaksi tercatat otomatis."
+                        },
+                        color = TextDarkSecondary,
+                        fontSize = 12.sp,
+                        lineHeight = 16.sp
+                    )
+                }
+                Switch(
+                    checked = hasNotificationAccess,
+                    onCheckedChange = { onOpenNotificationSettings() },
+                    colors = SwitchDefaults.colors(
+                        checkedThumbColor = Color.White,
+                        checkedTrackColor = WalleyCyan,
+                        uncheckedThumbColor = Color(0xFF64748B),
+                        uncheckedTrackColor = Color(0xFFCBD5E1)
+                    )
+                )
+            }
+
+            HorizontalDivider(color = WalleyCardBorder, thickness = 1.dp)
+
+            // Baris 2: Toggle Baterai Tidak Dibatasi
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clickable { onOpenBatterySettings() }
+                    .padding(16.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(36.dp)
+                        .clip(CircleShape)
+                        .background(if (isBatteryUnrestricted) WalleyCyan.copy(alpha = 0.12f) else BadgeReviewBg),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        painter = painterResource(
+                            id = if (isBatteryUnrestricted) R.drawable.ic_shield_check else R.drawable.ic_alert_triangle
+                        ),
+                        contentDescription = "Status penghemat baterai",
+                        tint = if (isBatteryUnrestricted) WalleyCyan else BadgeReviewText,
+                        modifier = Modifier.size(18.dp)
+                    )
+                }
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = "Baterai Tidak Dibatasi",
+                        color = TextDarkPrimary,
+                        fontSize = 14.sp,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                    Text(
+                        text = if (isBatteryUnrestricted) {
+                            "Aktif. Ketuk jika ingin membatasi baterai kembali di Pengaturan Android."
+                        } else {
+                            "Nonaktif. Ketuk lalu pilih menu Baterai dan Tidak dibatasi."
+                        },
+                        color = TextDarkSecondary,
+                        fontSize = 12.sp,
+                        lineHeight = 16.sp
+                    )
+                }
+                Switch(
+                    checked = isBatteryUnrestricted,
+                    onCheckedChange = { onOpenBatterySettings() },
+                    colors = SwitchDefaults.colors(
+                        checkedThumbColor = Color.White,
+                        checkedTrackColor = WalleyCyan,
+                        uncheckedThumbColor = Color(0xFF64748B),
+                        uncheckedTrackColor = Color(0xFFCBD5E1)
+                    )
+                )
             }
         }
     }

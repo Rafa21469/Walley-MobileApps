@@ -42,7 +42,17 @@ fun OnboardingScreen(
     onClearError: () -> Unit,
     onFinishOnboarding: (skippedNotification: Boolean) -> Unit
 ) {
+    val context = LocalContext.current
     var currentStep by remember { mutableIntStateOf(1) }
+
+    val proceedAfterAccountSelection = {
+        if (NotificationPermissionHelper.isNotificationAccessGranted(context)) {
+            NotificationPermissionHelper.requestNotificationListenerRebind(context)
+            onFinishOnboarding(false)
+        } else {
+            currentStep = 2
+        }
+    }
 
     Box(
         modifier = Modifier
@@ -67,12 +77,12 @@ fun OnboardingScreen(
                     authState = authState,
                     onSignInWithGoogle = {
                         onSignInWithGoogle {
-                            currentStep = 2
+                            proceedAfterAccountSelection()
                         }
                     },
                     onSelectLocalMode = {
                         onSelectLocalMode {
-                            currentStep = 2
+                            proceedAfterAccountSelection()
                         }
                     },
                     onClearError = onClearError

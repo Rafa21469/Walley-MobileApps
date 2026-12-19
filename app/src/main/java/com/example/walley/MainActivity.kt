@@ -9,6 +9,7 @@ import com.example.walley.notification.BudgetNotifier
 import com.example.walley.ui.navigation.WalleyMainApp
 import com.example.walley.ui.screens.transactions.TransactionsViewModel
 import com.example.walley.ui.theme.WalleyTheme
+import com.example.walley.util.NotificationPermissionHelper
 
 class MainActivity : ComponentActivity() {
 
@@ -31,6 +32,8 @@ class MainActivity : ComponentActivity() {
         // Jika aplikasi kembali aktif setelah melewati tengah malam, label
         // "Hari ini"/"Kemarin" dihitung ulang. Hari yang sama tidak memicu apa pun.
         transactionsViewModel.refreshDayLabels()
+        // Pastikan NotificationListenerService terikat kembali jika sempat terputus oleh sistem.
+        NotificationPermissionHelper.requestNotificationListenerRebind(this)
     }
 
     private fun createNotificationChannel() {
