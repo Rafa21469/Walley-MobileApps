@@ -8,8 +8,6 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.Email
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -357,7 +355,7 @@ fun AppSourceItemRow(
                 ) {
                     Box(contentAlignment = Alignment.Center) {
                         Icon(
-                            imageVector = Icons.Rounded.Email,
+                            painter = painterResource(R.drawable.ic_mail),
                             contentDescription = appSource.appName,
                             tint = Color(0xFFDC2626),
                             modifier = Modifier.size(20.dp)
@@ -367,7 +365,7 @@ fun AppSourceItemRow(
             } else {
                 Surface(
                     shape = CircleShape,
-                    color = Color(0xFFE2E8F0),
+                    color = BadgeManualBg,
                     modifier = Modifier.size(40.dp)
                 ) {
                     Box(contentAlignment = Alignment.Center) {
@@ -446,7 +444,7 @@ private fun AccountSyncCard(
                 ) {
                     Surface(
                         shape = CircleShape,
-                        color = Color(0xFFF0FAFC),
+                        color = IconTileCyan,
                         modifier = Modifier.size(42.dp)
                     ) {
                         Box(contentAlignment = Alignment.Center) {
@@ -532,13 +530,13 @@ private fun AccountSyncCard(
                         Icon(
                             painter = painterResource(id = R.drawable.ic_refresh),
                             contentDescription = null,
-                            tint = WalleyDarkNavy,
+                            tint = TextDarkPrimary,
                             modifier = Modifier.size(16.dp)
                         )
                         Spacer(modifier = Modifier.width(6.dp))
                         Text(
                             text = "Sinkronkan",
-                            color = WalleyDarkNavy,
+                            color = TextDarkPrimary,
                             fontSize = 13.sp,
                             fontWeight = FontWeight.SemiBold
                         )
@@ -571,7 +569,7 @@ private fun AccountSyncCard(
                 ) {
                     Surface(
                         shape = CircleShape,
-                        color = Color(0xFFF1F5F9),
+                        color = BadgeManualBg,
                         modifier = Modifier.size(42.dp)
                     ) {
                         Box(contentAlignment = Alignment.Center) {

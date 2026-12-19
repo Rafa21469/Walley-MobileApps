@@ -12,12 +12,12 @@ private val LightColorScheme = lightColorScheme(
     onPrimary = TextLightPrimary,
     secondary = WalleyCyan,
     onSecondary = TextLightPrimary,
-    background = WalleyLightBackground,
-    onBackground = TextDarkPrimary,
-    surface = WalleyCardWhite,
-    onSurface = TextDarkPrimary,
-    onSurfaceVariant = TextDarkSecondary,
-    outlineVariant = WalleyCardBorder,
+    background = LightBackgroundFixed,
+    onBackground = InkFixed,
+    surface = LightCardFixed,
+    onSurface = InkFixed,
+    onSurfaceVariant = Color(0xFF475569),
+    outlineVariant = LightBorderFixed,
     surfaceContainer = WalleyDarkNavy
 )
 
@@ -25,13 +25,13 @@ private val DarkColorScheme = darkColorScheme(
     primary = WalleyCyan,
     onPrimary = WalleyDarkNavy,
     secondary = WalleyLimeYellow,
-    onSecondary = TextDarkPrimary,
-    background = Color(0xFF070E17),
+    onSecondary = InkFixed,
+    background = DarkBackgroundFixed,
     onBackground = Color(0xFFFFFFFF),
-    surface = Color(0xFF162A45),
+    surface = DarkCardFixed,
     onSurface = Color(0xFFFFFFFF),
-    onSurfaceVariant = Color(0xFF94A3B8),
-    outlineVariant = Color(0xFF2B476E),
+    onSurfaceVariant = DarkTextSecondaryFixed,
+    outlineVariant = DarkBorderFixed,
     surfaceContainer = Color(0xFF0F233D)
 )
 

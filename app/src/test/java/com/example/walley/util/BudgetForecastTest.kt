@@ -49,6 +49,30 @@ class BudgetForecastTest {
     }
 
     @Test
+    fun todayAllowanceExceeded_showsAllowanceFromTomorrow() {
+        // Contoh dari teman: batas 5 jt, belanja 2,5 jt hari ini (18 Des, 14 hari tersisa).
+        val r = compute(listOf(e(2_500_000.0, dec(18, 10))), limit = 5_000_000.0, now = dec(18, 23))
+        assertEquals(14, r.daysLeft)
+        assertEquals(357_100.0, r.dailyAllowance!!, 0.0)
+        assertEquals(-2_142_900.0, r.remainingToday!!, 0.0)
+        // Sisa 2,5 jt dibagi 13 hari mulai besok = 192.307 -> 192.300
+        assertEquals(192_300.0, r.tomorrowAllowance!!, 0.0)
+    }
+
+    @Test
+    fun todayAllowanceNotExceeded_noTomorrowAllowance() {
+        val r = compute(listOf(e(100_000.0, dec(18, 10))), limit = 5_000_000.0, now = dec(18, 23))
+        assertNull(r.tomorrowAllowance)
+    }
+
+    @Test
+    fun lastDayOfMonth_noTomorrowAllowance() {
+        val r = compute(listOf(e(500_000.0, dec(31, 10))), limit = 5_000_000.0, now = dec(31, 23))
+        assertEquals(1, r.daysLeft)
+        assertNull(r.tomorrowAllowance)
+    }
+
+    @Test
     fun categoryUsesItsOwnLimit() {
         val entries = listOf(e(50_000.0, dec(1)), e(50_000.0, dec(3)), e(50_000.0, dec(5)))
         assertEquals(ForecastOutlook.PROJECTED_OVER, compute(entries, limit = 300_000.0).outlook)

@@ -45,6 +45,10 @@ import androidx.compose.ui.unit.sp
 import com.example.walley.R
 import com.example.walley.model.Category
 import com.example.walley.model.TransactionType
+import com.example.walley.ui.theme.OnSelectedFill
+import com.example.walley.ui.theme.SelectedFill
+import com.example.walley.ui.theme.WalleyLimeYellow
+import com.example.walley.ui.theme.isWalleyDark
 import com.example.walley.ui.theme.TextDarkMuted
 import com.example.walley.ui.theme.TextDarkPrimary
 import com.example.walley.ui.theme.TextDarkSecondary
@@ -116,13 +120,13 @@ fun TransactionSearchBar(
                 onClick = onOpenFilter,
                 modifier = Modifier
                     .size(56.dp)
-                    .background(if (hasFilter) WalleyDarkNavy else WalleyCardWhite, RoundedCornerShape(12.dp))
-                    .border(1.dp, if (hasFilter) WalleyDarkNavy else WalleyCardBorder, RoundedCornerShape(12.dp))
+                    .background(if (hasFilter) SelectedFill else WalleyCardWhite, RoundedCornerShape(12.dp))
+                    .border(1.dp, if (hasFilter) SelectedFill else WalleyCardBorder, RoundedCornerShape(12.dp))
             ) {
                 Icon(
                     painter = painterResource(R.drawable.ic_filter),
                     contentDescription = if (hasFilter) "Filter, $activeFilterCount aktif" else "Filter",
-                    tint = if (hasFilter) Color.White else TextDarkPrimary,
+                    tint = if (hasFilter) OnSelectedFill else TextDarkPrimary,
                     modifier = Modifier.size(20.dp)
                 )
             }
@@ -133,7 +137,7 @@ fun TransactionSearchBar(
                         .align(Alignment.TopEnd)
                         .padding(top = 6.dp, end = 6.dp)
                         .size(16.dp)
-                        .background(WalleyCyan, CircleShape)
+                        .background(if (isWalleyDark) WalleyLimeYellow else WalleyCyan, CircleShape)
                 ) {
                     Text("$activeFilterCount", color = WalleyDarkNavy, fontSize = 10.sp, fontWeight = FontWeight.Bold)
                 }
@@ -183,9 +187,9 @@ fun ActiveFilterChips(
                     )
                 },
                 colors = InputChipDefaults.inputChipColors(
-                    selectedContainerColor = WalleyDarkNavy,
-                    selectedLabelColor = Color.White,
-                    selectedTrailingIconColor = Color.White
+                    selectedContainerColor = SelectedFill,
+                    selectedLabelColor = OnSelectedFill,
+                    selectedTrailingIconColor = OnSelectedFill
                 ),
                 border = null,
                 shape = RoundedCornerShape(8.dp)
@@ -204,7 +208,8 @@ fun TransactionFilterSheet(
     filter: TransactionFilter,
     onFilterChange: (TransactionFilter) -> Unit,
     onReset: () -> Unit,
-    onDismiss: () -> Unit
+    onDismiss: () -> Unit,
+    categories: List<Category> = Category.DEFAULT_CATEGORIES
 ) {
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     ModalBottomSheet(
@@ -235,7 +240,7 @@ fun TransactionFilterSheet(
 
             SectionLabel("Kategori")
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Category.DEFAULT_CATEGORIES.chunked(3).forEach { row ->
+                categories.chunked(3).forEach { row ->
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
                         row.forEach { cat ->
                             val selected = cat.name in filter.categories
@@ -253,6 +258,7 @@ fun TransactionFilterSheet(
                                 modifier = Modifier.weight(1f)
                             )
                         }
+                        repeat(3 - row.size) { Spacer(modifier = Modifier.weight(1f)) }
                     }
                 }
             }
@@ -319,8 +325,8 @@ private fun WalleyFilterChip(
         onClick = onClick,
         label = { Text(label, fontSize = 12.sp) },
         colors = FilterChipDefaults.filterChipColors(
-            selectedContainerColor = WalleyDarkNavy,
-            selectedLabelColor = Color.White,
+            selectedContainerColor = SelectedFill,
+            selectedLabelColor = OnSelectedFill,
             containerColor = WalleyCardWhite,
             labelColor = TextDarkPrimary
         ),

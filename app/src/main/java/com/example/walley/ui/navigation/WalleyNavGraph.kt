@@ -1,9 +1,11 @@
 package com.example.walley.ui.navigation
 
+import android.app.Activity
 import androidx.compose.animation.*
 import androidx.compose.animation.core.FastOutLinearInEasing
 import androidx.compose.animation.core.LinearOutSlowInEasing
 import androidx.compose.animation.core.tween
+import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -12,6 +14,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -23,6 +26,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -35,11 +39,13 @@ import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
+import androidx.core.view.WindowCompat
+import com.example.walley.data.local.AppPreferences
 import com.example.walley.R
 import com.example.walley.ui.auth.AuthViewModel
-import com.example.walley.ui.components.WalleyIcons
 import com.example.walley.ui.screens.add.AddTransactionScreen
 import com.example.walley.ui.screens.budget.BudgetScreen
+import com.example.walley.ui.screens.budget.BudgetHistoryScreen
 import com.example.walley.ui.screens.onboarding.OnboardingScreen
 import com.example.walley.ui.screens.review.ReviewTransactionScreen
 import com.example.walley.ui.screens.sources.AppSourcesScreen
@@ -74,7 +80,20 @@ fun WalleyMainApp() {
         }
     }
     var justCompletedOnboarding by remember { mutableStateOf(false) }
-    var isDarkMode by remember { mutableStateOf(false) }
+    // Mode gelap: ikut setelan HP sampai pengguna memilih sendiri lewat sakelar; pilihan itu disimpan.
+    val appPreferences = remember { AppPreferences(context) }
+    val systemDarkTheme = isSystemInDarkTheme()
+    var savedDarkMode by remember { mutableStateOf(appPreferences.getDarkModePreference()) }
+    val isDarkMode = savedDarkMode ?: systemDarkTheme
+    val view = LocalView.current
+    if (!view.isInEditMode) {
+        SideEffect {
+            val window = (view.context as? Activity)?.window ?: return@SideEffect
+            val insets = WindowCompat.getInsetsController(window, view)
+            insets.isAppearanceLightStatusBars = !isDarkMode
+            insets.isAppearanceLightNavigationBars = !isDarkMode
+        }
+    }
     var showHelpDialog by remember { mutableStateOf(false) }
 
     val drawerState = rememberDrawerState(initialValue = DrawerValue.Closed)
@@ -179,10 +198,13 @@ fun WalleyMainApp() {
                             }
                             Switch(
                                 checked = isDarkMode,
-                                onCheckedChange = { isDarkMode = it },
+                                onCheckedChange = {
+                                    savedDarkMode = it
+                                    appPreferences.setDarkModePreference(it)
+                                },
                                 colors = SwitchDefaults.colors(
                                     checkedThumbColor = Color.White,
-                                    checkedTrackColor = WalleyDarkNavy
+                                    checkedTrackColor = SelectedFill
                                 )
                             )
                         }
@@ -289,12 +311,7 @@ fun WalleyMainApp() {
                             ) {
                                 bottomNavScreens.forEach { screen ->
                                     val isSelected = currentRoute == screen.route
-                                    val iconVector = when (screen) {
-                                        Screen.Transactions -> WalleyIcons.Transactions
-                                        Screen.Summary -> WalleyIcons.Summary
-                                        Screen.Budget -> WalleyIcons.Budget
-                                        else -> WalleyIcons.Transactions
-                                    }
+                                    val iconRes = screen.iconRes ?: R.drawable.ic_receipt
 
                                     NavigationBarItem(
                                         selected = isSelected,
@@ -309,7 +326,7 @@ fun WalleyMainApp() {
                                         },
                                         icon = {
                                             Icon(
-                                                imageVector = iconVector,
+                                                painter = painterResource(iconRes),
                                                 contentDescription = screen.title
                                             )
                                         },
@@ -395,7 +412,23 @@ fun WalleyMainApp() {
                         popEnterTransition = { tabEnter() },
                         popExitTransition = { tabExit() }
                     ) {
-                        BudgetScreen(viewModel = transactionsViewModel)
+                        BudgetScreen(
+                            viewModel = transactionsViewModel,
+                            onOpenHistory = { navController.navigate(Screen.BudgetHistory.route) }
+                        )
+                    }
+
+                    composable(
+                        route = Screen.BudgetHistory.route,
+                        enterTransition = { slideInHorizontally(initialOffsetX = { it }, animationSpec = tween(300)) + fadeIn() },
+                        exitTransition = { slideOutHorizontally(targetOffsetX = { it }, animationSpec = tween(300)) + fadeOut() },
+                        popEnterTransition = { fadeIn(animationSpec = tween(300)) },
+                        popExitTransition = { slideOutHorizontally(targetOffsetX = { it }, animationSpec = tween(300)) + fadeOut() }
+                    ) {
+                        BudgetHistoryScreen(
+                            viewModel = transactionsViewModel,
+                            onBack = { navController.popBackStack() }
+                        )
                     }
 
                     composable(

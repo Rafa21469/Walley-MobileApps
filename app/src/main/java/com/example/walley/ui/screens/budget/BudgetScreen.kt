@@ -1,8 +1,12 @@
 package com.example.walley.ui.screens.budget
 
+import android.Manifest
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.annotation.DrawableRes
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -14,18 +18,21 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.withStyle
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.example.walley.R
 import com.example.walley.model.TransactionType
+import com.example.walley.ui.components.BudgetLimitDialog
 import com.example.walley.ui.screens.transactions.TransactionsViewModel
 import com.example.walley.ui.screens.transactions.formatRupiah
 import com.example.walley.ui.theme.*
@@ -36,6 +43,7 @@ import com.example.walley.util.BudgetStatus
 import com.example.walley.util.ExpenseEntry
 import com.example.walley.util.ForecastOutlook
 import com.example.walley.util.ForecastResult
+import com.example.walley.util.NotificationPermissionHelper
 import java.text.SimpleDateFormat
 import java.util.Calendar
 import java.util.Locale
@@ -62,7 +70,8 @@ private fun normalizeBudgetCategory(categoryName: String): String {
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun BudgetScreen(
-    viewModel: TransactionsViewModel = viewModel()
+    viewModel: TransactionsViewModel = viewModel(),
+    onOpenHistory: () -> Unit = {}
 ) {
     val allTransactions by viewModel.transactionsState.collectAsState()
 
@@ -97,10 +106,11 @@ fun BudgetScreen(
         allTransactions.map { it.timestamp }.filter { it > 0L }.minOrNull()
     }
 
-    // Batas anggaran: nilai yang diatur pengguna, atau nilai bawaan bersama (BudgetDefaults).
-    // Sumber yang sama dipakai Ringkasan, Transaksi, dan notifikasi anggaran.
+    // Batas anggaran yang disimpan pengguna (sumber sama dengan Ringkasan, Transaksi, dan notifikasi).
+    // Jika belum diatur, halaman menampilkan keadaan kosong; nilai bawaan hanya isian awal dialog.
     val budgetLimits by viewModel.budgetLimits.collectAsState()
-    val totalLimit = budgetLimits.effectiveMonthly()
+    val hasMonthlyLimit = budgetLimits.isMonthlySet
+    val totalLimit = budgetLimits.monthlyLimit ?: 0.0
     val totalSpent = remember(expenseByCategory) { expenseByCategory.values.sum() }
     val totalState = BudgetStatus.of(totalSpent, totalLimit)
 
@@ -115,7 +125,7 @@ fun BudgetScreen(
 
     val categoryBudgets = remember(expenses, budgetLimits, nowMillis, firstDataMillis) {
         val byCategory = expenses.groupBy { normalizeBudgetCategory(it.categoryName) }
-        budgetLimits.effectiveCategories().map { (name, limit) ->
+        budgetLimits.configuredCategories().map { (name, limit) ->
             val list = byCategory[name].orEmpty()
             val spent = list.sumOf { it.amount }
             CategoryBudget(
@@ -138,6 +148,13 @@ fun BudgetScreen(
         SimpleDateFormat("MMMM yyyy", Locale("id", "ID")).format(nowMillis)
     }
 
+    // Dialog Atur Batas Anggaran (komponen yang sama dengan halaman Ringkasan).
+    var showBudgetDialog by remember { mutableStateOf(false) }
+    val context = LocalContext.current
+    val notificationPermissionLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestPermission()
+    ) { /* Ditolak atau diizinkan: batas tetap tersimpan, notifikasi hanya dikirim jika diizinkan. */ }
+
     Scaffold(
         containerColor = MaterialTheme.colorScheme.background,
         topBar = {
@@ -146,6 +163,13 @@ fun BudgetScreen(
                     Column {
                         Text("Anggaran Bulanan", color = MaterialTheme.colorScheme.onBackground, fontSize = 18.sp, fontWeight = FontWeight.Bold)
                         Text(monthLabel, color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 12.sp, lineHeight = 16.sp)
+                    }
+                },
+                actions = {
+                    // Setelah ada batas, kartu kosong hilang; tombol ini tetap memberi jalan untuk mengubahnya.
+                    if (budgetLimits.hasAnyLimit) {
+                        EditBudgetButton(onClick = { showBudgetDialog = true })
+                        Spacer(modifier = Modifier.width(12.dp))
                     }
                 },
                 colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.background)
@@ -160,16 +184,32 @@ fun BudgetScreen(
             contentPadding = PaddingValues(16.dp),
             verticalArrangement = Arrangement.spacedBy(16.dp)
         ) {
-            // Sorotan utama: sisa anggaran bulan ini dan jatah aman hari ini.
-            item { BudgetHeroCard(totalState, totalForecast) }
+            if (hasMonthlyLimit) {
+                // Sorotan utama: sisa anggaran bulan ini dan jatah aman hari ini.
+                item { BudgetHeroCard(totalState, totalForecast) }
 
-            // Insight perkiraan akhir bulan (tidak ditampilkan jika anggaran sudah terlampaui:
-            // kartu utama sudah menyampaikannya).
-            if (totalForecast.outlook != ForecastOutlook.NO_LIMIT &&
-                totalForecast.outlook != ForecastOutlook.ALREADY_OVER
-            ) {
-                item { ForecastCard(totalForecast, nowMillis) }
+                // Insight perkiraan akhir bulan. Tidak ditampilkan jika anggaran sudah terlampaui (kartu utama
+                // sudah menyampaikannya) atau data belum cukup (minimal 5 hari dan 3 transaksi): kartu
+                // "Belum cukup data" tidak memberi informasi, jadi baru muncul setelah perkiraan bisa dihitung.
+                if (totalForecast.outlook != ForecastOutlook.NO_LIMIT &&
+                    totalForecast.outlook != ForecastOutlook.ALREADY_OVER &&
+                    totalForecast.outlook != ForecastOutlook.INSUFFICIENT_DATA
+                ) {
+                    item { ForecastCard(totalForecast, nowMillis) }
+                }
+            } else {
+                // Pengguna baru: belum ada batas bulanan, jadi tidak ada sisa atau jatah yang ditampilkan.
+                item {
+                    BudgetEmptyCard(
+                        title = "Belum ada batas anggaran",
+                        message = "Atur batas bulanan dan per kategori sekaligus supaya Walley bisa menghitung sisa anggaran dan jatah harianmu.",
+                        onSetup = { showBudgetDialog = true }
+                    )
+                }
             }
+
+            // Pintu masuk Riwayat Anggaran (grafik 6 bulan terakhir).
+            item { HistoryEntryCard(onClick = onOpenHistory) }
 
             item {
                 Text(
@@ -181,8 +221,43 @@ fun BudgetScreen(
                 )
             }
 
-            item { CategoryBudgetList(categoryBudgets) }
+            if (categoryBudgets.isEmpty()) {
+                item {
+                    BudgetEmptyCard(
+                        title = "Belum ada batas per kategori",
+                        // Batas bulanan juga belum ada: kartu di atas sudah punya tombol yang membuka dialog
+                        // yang sama, jadi di sini cukup keterangan tanpa tombol kedua.
+                        message = if (hasMonthlyLimit) {
+                            "Atur batas untuk Transport, Belanja, dan Hiburan supaya pengeluaran tiap kategori terpantau."
+                        } else {
+                            "Batas Transport, Belanja, dan Hiburan diatur bersamaan lewat tombol Atur batas anggaran di atas."
+                        },
+                        onSetup = if (hasMonthlyLimit) ({ showBudgetDialog = true }) else null
+                    )
+                }
+            } else {
+                item { CategoryBudgetList(categoryBudgets) }
+            }
         }
+    }
+
+    if (showBudgetDialog) {
+        BudgetLimitDialog(
+            monthlyLimit = budgetLimits.effectiveMonthly(),
+            categoryLimits = budgetLimits.effectiveCategories(),
+            onDismiss = { showBudgetDialog = false },
+            onSave = { monthly, categories ->
+                viewModel.saveBudgetLimits(monthly, categories)
+                showBudgetDialog = false
+                if (NotificationPermissionHelper.needsPostNotificationPermission(context)) {
+                    runCatching {
+                        notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+                    }
+                }
+            },
+            saveAll = !budgetLimits.isFullyConfigured,
+            isFirstSetup = !budgetLimits.hasAnyLimit
+        )
     }
 }
 
@@ -246,7 +321,9 @@ internal fun BudgetHeroCard(state: BudgetState, forecast: ForecastResult) {
                     .height(6.dp)
                     .clip(RoundedCornerShape(3.dp)),
                 color = levelColor(state.level),
-                trackColor = navyLine
+                trackColor = navyLine,
+                gapSize = 0.dp,
+                drawStopIndicator = {}
             )
 
             Spacer(modifier = Modifier.height(8.dp))
@@ -288,6 +365,15 @@ internal fun BudgetHeroCard(state: BudgetState, forecast: ForecastResult) {
                         lineHeight = 17.sp
                     )
                 } else {
+                    // Jatah hari ini sudah terlewati: angka utama pindah ke jatah mulai besok
+                    // (sisa sekarang dibagi sisa hari setelah hari ini), supaya tidak menyesatkan.
+                    val tomorrow = forecast.tomorrowAllowance
+                    val title = if (tomorrow != null) "Jatah aman mulai besok" else "Jatah aman hari ini"
+                    val subtitle = when {
+                        tomorrow != null -> "per hari • ${forecast.daysLeft - 1} hari lagi"
+                        forecast.daysLeft == 1 -> "hari terakhir bulan ini"
+                        else -> "per hari • ${forecast.daysLeft} hari lagi"
+                    }
                     FlowRow(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.SpaceBetween,
@@ -295,16 +381,16 @@ internal fun BudgetHeroCard(state: BudgetState, forecast: ForecastResult) {
                         itemVerticalAlignment = Alignment.CenterVertically
                     ) {
                         Column(modifier = Modifier.padding(end = 12.dp)) {
-                            Text("Jatah aman hari ini", color = onNavyMuted, fontSize = 13.sp, lineHeight = 17.sp)
+                            Text(title, color = onNavyMuted, fontSize = 13.sp, lineHeight = 17.sp)
                             Text(
-                                "untuk ${forecast.daysLeft} hari tersisa",
+                                subtitle,
                                 color = onNavyFaint,
                                 fontSize = 12.sp,
                                 lineHeight = 16.sp
                             )
                         }
                         Text(
-                            text = rupiahKept(allowance),
+                            text = rupiahKept(tomorrow ?: allowance),
                             color = IncomeCyan,
                             fontSize = 18.sp,
                             lineHeight = 24.sp,
@@ -319,12 +405,21 @@ internal fun BudgetHeroCard(state: BudgetState, forecast: ForecastResult) {
                         Spacer(modifier = Modifier.height(8.dp))
                         Text(
                             text = buildAnnotatedString {
-                                append("Terpakai hari ini ${rupiahKept(forecast.spentToday)} • ")
-                                withStyle(SpanStyle(color = Color.White, fontWeight = FontWeight.SemiBold)) {
-                                    if (remainingToday >= 0.0) {
+                                if (remainingToday >= 0.0) {
+                                    append("Terpakai hari ini ${rupiahKept(forecast.spentToday)} • ")
+                                    withStyle(SpanStyle(color = Color.White, fontWeight = FontWeight.SemiBold)) {
                                         append("sisa$NBSP${rupiahKept(remainingToday)}")
-                                    } else {
-                                        append("terlewati$NBSP${rupiahKept(-remainingToday)}")
+                                    }
+                                } else {
+                                    // Jatah terlewati: pola "X dari Y" seperti baris "terpakai dari" di atas,
+                                    // supaya angka jatah tidak terbaca sebagai besar kelebihannya.
+                                    append("Terpakai hari ini ")
+                                    withStyle(SpanStyle(color = Color.White, fontWeight = FontWeight.SemiBold)) {
+                                        append(rupiahKept(forecast.spentToday))
+                                    }
+                                    append(" dari jatah ")
+                                    withStyle(SpanStyle(color = Color.White, fontWeight = FontWeight.SemiBold)) {
+                                        append(rupiahKept(allowance))
                                     }
                                 }
                             },
@@ -349,7 +444,7 @@ internal fun ForecastCard(forecast: ForecastResult, nowMillis: Long) {
 
     val (tileBg, tileFg) = when (forecast.outlook) {
         ForecastOutlook.PROJECTED_OVER, ForecastOutlook.TIGHT -> BadgeReviewBg to BadgeReviewText
-        ForecastOutlook.ON_TRACK -> IconTileBg to WalleyCyan
+        ForecastOutlook.ON_TRACK -> IconTileCyan to WalleyCyan
         else -> BadgeManualBg to TextDarkMuted
     }
     val projected = forecast.projected
@@ -427,7 +522,7 @@ internal fun CategoryBudgetRow(item: CategoryBudget) {
             .padding(horizontal = 16.dp, vertical = 14.dp),
         verticalAlignment = Alignment.Top
     ) {
-        IconTile(categoryIconFor(item.categoryName), item.categoryName, IconTileBg, WalleyCyan)
+        IconTile(categoryIconFor(item.categoryName), item.categoryName, IconTileCyan, WalleyCyan)
         Spacer(modifier = Modifier.width(12.dp))
         Column(modifier = Modifier.weight(1f)) {
             // Nama dan nominal utama sejajar; jika tidak muat, nominal turun utuh (sudah berlabel).
@@ -480,9 +575,10 @@ internal fun CategoryBudgetRow(item: CategoryBudget) {
                     lineHeight = 18.sp,
                     modifier = Modifier.padding(end = 8.dp)
                 )
-                if (state.level == BudgetLevel.NEAR_LIMIT) {
-                    // Pola peringatan halaman Ringkasan: ikon segitiga amber + teks.
-                    Row(verticalAlignment = Alignment.CenterVertically) {
+                // Sisi kanan: peringatan (jika hampir habis) lalu persentase terpakai, sama seperti kartu atas.
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    if (state.level == BudgetLevel.NEAR_LIMIT) {
+                        // Pola peringatan halaman Ringkasan: ikon segitiga amber + teks.
                         Icon(
                             painter = painterResource(R.drawable.ic_alert_triangle),
                             contentDescription = "Peringatan batas anggaran",
@@ -498,7 +594,16 @@ internal fun CategoryBudgetRow(item: CategoryBudget) {
                             fontWeight = FontWeight.SemiBold,
                             softWrap = false
                         )
+                        Spacer(modifier = Modifier.width(8.dp))
                     }
+                    Text(
+                        "${state.usedPercent}%",
+                        color = if (isOver) ExpenseRed else TextDarkMuted,
+                        fontSize = 12.sp,
+                        lineHeight = 16.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        softWrap = false
+                    )
                 }
             }
 
@@ -511,7 +616,9 @@ internal fun CategoryBudgetRow(item: CategoryBudget) {
                     .height(6.dp)
                     .clip(RoundedCornerShape(3.dp)),
                 color = levelColor(state.level),
-                trackColor = WalleyCardBorder
+                trackColor = WalleyCardBorder,
+                gapSize = 0.dp,
+                drawStopIndicator = {}
             )
 
             // Hanya muncul jika kategori belum melebihi tetapi diperkirakan akan melebihi batasnya.
@@ -546,6 +653,71 @@ private fun WalleyBorderCard(content: @Composable () -> Unit) {
             .border(1.dp, WalleyCardBorder, RoundedCornerShape(16.dp))
     ) {
         content()
+    }
+}
+
+/** Keadaan kosong saat batas anggaran belum diatur, dengan tombol yang membuka dialog. */
+@Composable
+private fun BudgetEmptyCard(title: String, message: String, onSetup: (() -> Unit)?) {
+    WalleyBorderCard {
+        Column(modifier = Modifier.padding(16.dp)) {
+            Row(verticalAlignment = Alignment.Top) {
+                IconTile(R.drawable.ic_settings, title, IconTileCyan, WalleyCyan)
+                Spacer(modifier = Modifier.width(12.dp))
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(title, color = TextDarkPrimary, fontSize = 15.sp, lineHeight = 20.sp, fontWeight = FontWeight.Bold)
+                    Spacer(modifier = Modifier.height(2.dp))
+                    Text(message, color = TextDarkSecondary, fontSize = 13.sp, lineHeight = 18.sp)
+                }
+            }
+            // Tanpa onSetup: kartu hanya keterangan (tombolnya ada di kartu lain).
+            if (onSetup == null) return@Column
+            Spacer(modifier = Modifier.height(14.dp))
+            // Tombol kapsul cyan lembut, sama dengan tombol "Atur batas anggaran" di Ringkasan.
+            Row(
+                horizontalArrangement = Arrangement.Center,
+                verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(12.dp))
+                    .background(WalleyCyan.copy(alpha = 0.08f))
+                    .border(1.dp, WalleyCyan.copy(alpha = 0.25f), RoundedCornerShape(12.dp))
+                    .clickable(role = Role.Button, onClick = onSetup)
+                    .padding(vertical = 12.dp)
+            ) {
+                Icon(
+                    painter = painterResource(R.drawable.ic_settings),
+                    contentDescription = null,
+                    tint = WalleyCyan,
+                    modifier = Modifier.size(16.dp)
+                )
+                Spacer(modifier = Modifier.width(8.dp))
+                Text("Atur batas anggaran", color = TextDarkPrimary, fontSize = 14.sp, fontWeight = FontWeight.Bold)
+            }
+        }
+    }
+}
+
+/** Tombol kapsul cyan lembut di kanan atas untuk mengubah batas yang sudah diatur. */
+@Composable
+private fun EditBudgetButton(onClick: () -> Unit) {
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        modifier = Modifier
+            .clip(RoundedCornerShape(12.dp))
+            .background(WalleyCyan.copy(alpha = 0.08f))
+            .border(1.dp, WalleyCyan.copy(alpha = 0.25f), RoundedCornerShape(12.dp))
+            .clickable(role = Role.Button, onClickLabel = "Ubah batas anggaran", onClick = onClick)
+            .padding(horizontal = 12.dp, vertical = 8.dp)
+    ) {
+        Icon(
+            painter = painterResource(R.drawable.ic_settings),
+            contentDescription = null,
+            tint = WalleyCyan,
+            modifier = Modifier.size(16.dp)
+        )
+        Spacer(modifier = Modifier.width(6.dp))
+        Text("Ubah batas", color = TextDarkPrimary, fontSize = 13.sp, fontWeight = FontWeight.Bold)
     }
 }
 
@@ -595,8 +767,6 @@ private fun categoryIconFor(categoryName: String): Int = when (categoryName) {
     else -> R.drawable.ic_more_horizontal
 }
 
-/** Latar tile ikon yang dipakai halaman Transaksi. */
-private val IconTileBg = Color(0xFFE0F7FA)
 
 /** Contoh: "1 Des". */
 private fun startDateLabel(nowMillis: Long, day: Int): String {
@@ -619,3 +789,31 @@ private fun rupiahKept(value: Double): String = formatRupiah(value).keepRupiahTo
 
 /** Spasi tak-terputus: menjaga "Rp" dan angkanya tetap satu baris. */
 private val NBSP: String = Char(160).toString()
+
+/** Kartu pintu masuk halaman Riwayat Anggaran. */
+@Composable
+private fun HistoryEntryCard(onClick: () -> Unit) {
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(16.dp))
+            .background(WalleyCardWhite)
+            .border(1.dp, WalleyCardBorder, RoundedCornerShape(16.dp))
+            .clickable(role = Role.Button, onClickLabel = "Buka riwayat anggaran", onClick = onClick)
+            .padding(16.dp)
+    ) {
+        IconTile(R.drawable.ic_chart_column, "Riwayat anggaran", IconTileCyan, WalleyCyan)
+        Spacer(modifier = Modifier.width(12.dp))
+        Column(modifier = Modifier.weight(1f)) {
+            Text("Riwayat anggaran", color = TextDarkPrimary, fontSize = 15.sp, fontWeight = FontWeight.Bold)
+            Text("Bandingkan pengeluaran 6 bulan terakhir", color = TextDarkSecondary, fontSize = 13.sp, lineHeight = 18.sp)
+        }
+        Icon(
+            painter = painterResource(R.drawable.ic_chevron_right),
+            contentDescription = null,
+            tint = TextDarkMuted,
+            modifier = Modifier.size(20.dp)
+        )
+    }
+}

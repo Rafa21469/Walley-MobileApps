@@ -1,5 +1,8 @@
 package com.example.walley.ui.screens.onboarding
 
+import android.Manifest
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -116,7 +119,7 @@ private fun StepIndicatorHeader(
                         .width(24.dp)
                         .height(4.dp)
                         .clip(RoundedCornerShape(2.dp))
-                        .background(if (step <= currentStep) WalleyDarkNavy else Color(0xFFE2E8F0))
+                        .background(if (step <= currentStep) TextDarkPrimary else WalleyCardBorder)
                 )
                 if (step < totalSteps) {
                     Spacer(modifier = Modifier.width(6.dp))
@@ -141,7 +144,7 @@ private fun StepIndicatorHeader(
 private fun WalleyBrandHeader() {
     Text(
         text = "Walley",
-        color = WalleyDarkNavy,
+        color = TextDarkPrimary,
         fontSize = 26.sp,
         fontWeight = FontWeight.Bold
     )
@@ -199,7 +202,7 @@ private fun AccountSelectionStep(
 
         Text(
             text = "Simpan riwayat di semua perangkat",
-            color = WalleyDarkNavy,
+            color = TextDarkPrimary,
             fontSize = 30.sp,
             fontWeight = FontWeight.Bold,
             lineHeight = 36.sp
@@ -248,7 +251,7 @@ private fun AccountSelectionStep(
                 ) {
                     Surface(
                         shape = RoundedCornerShape(12.dp),
-                        color = Color(0xFFF0FAFC),
+                        color = IconTileCyan,
                         modifier = Modifier.size(40.dp)
                     ) {
                         Box(contentAlignment = Alignment.Center) {
@@ -303,7 +306,7 @@ private fun AccountSelectionStep(
                 ) {
                     Surface(
                         shape = RoundedCornerShape(12.dp),
-                        color = Color(0xFFF1F5F9),
+                        color = BadgeManualBg,
                         modifier = Modifier.size(40.dp)
                     ) {
                         Box(contentAlignment = Alignment.Center) {
@@ -407,6 +410,7 @@ private fun AccountSelectionStep(
                 disabledContentColor = Color.White
             ),
             shape = RoundedCornerShape(14.dp),
+            border = if (isWalleyDark) androidx.compose.foundation.BorderStroke(1.dp, WalleyCardBorder) else null,
             modifier = Modifier
                 .fillMaxWidth()
                 .height(54.dp)
@@ -459,13 +463,13 @@ private fun AccountSelectionStep(
             Icon(
                 painter = painterResource(id = R.drawable.ic_smartphone),
                 contentDescription = null,
-                tint = WalleyDarkNavy,
+                tint = TextDarkPrimary,
                 modifier = Modifier.size(17.dp)
             )
             Spacer(modifier = Modifier.width(8.dp))
             Text(
                 text = "Lanjutkan tanpa login (Mode Lokal)",
-                color = WalleyDarkNavy,
+                color = TextDarkPrimary,
                 fontSize = 14.sp,
                 fontWeight = FontWeight.SemiBold
             )
@@ -483,6 +487,30 @@ private fun NotificationIntroStep(
 ) {
     val context = LocalContext.current
     val isGoogleConnected = authState.storageMode == StorageMode.GOOGLE_CLOUD && authState.user != null
+
+    // Izin menampilkan notifikasi (Android 13+) untuk peringatan anggaran. Diminta sekali saat
+    // pengguna menekan salah satu tombol; diizinkan atau ditolak, onboarding tetap berlanjut.
+    var pendingAction by remember { mutableStateOf<(() -> Unit)?>(null) }
+    val postNotificationLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestPermission()
+    ) {
+        pendingAction?.invoke()
+        pendingAction = null
+    }
+    fun askPermissionThen(action: () -> Unit) {
+        if (NotificationPermissionHelper.needsPostNotificationPermission(context)) {
+            pendingAction = action
+            val launched = runCatching {
+                postNotificationLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+            }.isSuccess
+            if (!launched) {
+                pendingAction = null
+                action()
+            }
+        } else {
+            action()
+        }
+    }
 
     Column(
         modifier = Modifier
@@ -527,7 +555,7 @@ private fun NotificationIntroStep(
 
         Text(
             text = "Catat pengeluaran tanpa mengetik",
-            color = WalleyDarkNavy,
+            color = TextDarkPrimary,
             fontSize = 30.sp,
             fontWeight = FontWeight.Bold,
             lineHeight = 36.sp
@@ -560,6 +588,10 @@ private fun NotificationIntroStep(
                     "Data tersimpan di HP-mu"
                 }
             )
+            FeatureBulletRow(
+                iconResId = R.drawable.ic_bell,
+                text = "Peringatan saat anggaran hampir habis"
+            )
         }
 
         Spacer(modifier = Modifier.height(26.dp))
@@ -583,7 +615,7 @@ private fun NotificationIntroStep(
                 ) {
                     Surface(
                         shape = CircleShape,
-                        color = Color(0xFFE2E8F0),
+                        color = BadgeManualBg,
                         modifier = Modifier.size(40.dp)
                     ) {
                         Box(contentAlignment = Alignment.Center) {
@@ -652,7 +684,7 @@ private fun NotificationIntroStep(
                     ) {
                         Surface(
                             shape = RoundedCornerShape(12.dp),
-                            color = Color(0xFFF0FAFC),
+                            color = IconTileCyan,
                             modifier = Modifier.size(40.dp)
                         ) {
                             Box(contentAlignment = Alignment.Center) {
@@ -720,14 +752,17 @@ private fun NotificationIntroStep(
         // Main Dark Navy Action Button
         Button(
             onClick = {
-                NotificationPermissionHelper.openNotificationAccessSettings(context)
-                onFinishOnboarding(false)
+                askPermissionThen {
+                    NotificationPermissionHelper.openNotificationAccessSettings(context)
+                    onFinishOnboarding(false)
+                }
             },
             colors = ButtonDefaults.buttonColors(
                 containerColor = WalleyDarkNavy,
                 contentColor = Color.White
             ),
             shape = RoundedCornerShape(14.dp),
+            border = if (isWalleyDark) androidx.compose.foundation.BorderStroke(1.dp, WalleyCardBorder) else null,
             modifier = Modifier
                 .fillMaxWidth()
                 .height(54.dp)
@@ -751,14 +786,14 @@ private fun NotificationIntroStep(
         Spacer(modifier = Modifier.height(10.dp))
 
         TextButton(
-            onClick = { onFinishOnboarding(true) },
+            onClick = { askPermissionThen { onFinishOnboarding(true) } },
             modifier = Modifier
                 .fillMaxWidth()
                 .height(48.dp)
         ) {
             Text(
                 text = "Nanti saja, catat manual dulu",
-                color = WalleyDarkNavy,
+                color = TextDarkPrimary,
                 fontSize = 14.sp,
                 fontWeight = FontWeight.SemiBold
             )

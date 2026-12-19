@@ -11,7 +11,7 @@ import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 
 /**
- * Menghubungkan transaksi, batas anggaran efektif (BudgetRepository + bawaan halaman Anggaran),
+ * Menghubungkan transaksi, batas anggaran yang disimpan pengguna (BudgetRepository),
  * evaluator, anti-spam, dan notifier. Dipanggil setelah transaksi pengeluaran tersimpan.
  */
 class BudgetAlertManager private constructor(context: Context) {
@@ -42,8 +42,9 @@ class BudgetAlertManager private constructor(context: Context) {
 
                 val alerts = BudgetAlertEvaluator.evaluate(
                     expenseByCategory = expenseByCategory,
-                    monthlyLimit = limits.effectiveMonthly(),
-                    categoryLimits = limits.effectiveCategories(),
+                    // Hanya batas yang sudah disimpan pengguna; batas 0 tidak memicu peringatan.
+                    monthlyLimit = limits.monthlyLimit ?: 0.0,
+                    categoryLimits = limits.configuredCategories(),
                     monthKey = monthKey,
                     alreadySentKeys = prefs.getSentBudgetAlertKeys()
                 )

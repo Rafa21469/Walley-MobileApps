@@ -48,7 +48,12 @@ data class ForecastResult(
     /** Pengeluaran hari ini. */
     val spentToday: Double,
     /** Sisa jatah hari ini (boleh negatif = terlewati); null jika tanpa jatah. */
-    val remainingToday: Double?
+    val remainingToday: Double?,
+    /**
+     * Jatah harian mulai besok, hanya jika jatah hari ini sudah terlewati dan bulan belum habis:
+     * sisa anggaran sekarang dibagi sisa hari setelah hari ini. Null jika jatah hari ini belum terlewati.
+     */
+    val tomorrowAllowance: Double? = null
 )
 
 /**
@@ -131,6 +136,13 @@ object BudgetForecast {
             floor(remainingAtStartOfDay / daysLeft / ROUND_TO) * ROUND_TO
         }
         val remainingToday = dailyAllowance?.let { it - spentToday }
+        // Jatah hari ini sudah terlewati: tampilkan jatah baru untuk hari-hari setelah hari ini.
+        val remainingNow = limit - spent
+        val tomorrowAllowance = if (remainingToday != null && remainingToday < 0.0 && daysLeft > 1 && remainingNow > 0.0) {
+            floor(remainingNow / (daysLeft - 1) / ROUND_TO) * ROUND_TO
+        } else {
+            null
+        }
 
         val oneOffs = detectOneOffs(positive.map { it.amount }, limit)
         val oneOffTotal = oneOffs.sum()
@@ -163,7 +175,8 @@ object BudgetForecast {
             daysLeft = daysLeft,
             dailyAllowance = dailyAllowance,
             spentToday = spentToday,
-            remainingToday = remainingToday
+            remainingToday = remainingToday,
+            tomorrowAllowance = tomorrowAllowance
         )
     }
 

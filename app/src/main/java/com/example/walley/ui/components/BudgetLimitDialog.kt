@@ -52,7 +52,12 @@ fun BudgetLimitDialog(
     monthlyLimit: Double,
     categoryLimits: List<Pair<String, Double>>,
     onDismiss: () -> Unit,
-    onSave: (monthlyLimit: Double?, categoryLimits: Map<String, Double>) -> Unit
+    onSave: (monthlyLimit: Double?, categoryLimits: Map<String, Double>) -> Unit,
+    // True jika sebagian batas belum pernah disimpan: tombol Simpan aktif tanpa perubahan
+    // dan semua nilai (termasuk isian bawaan) ikut disimpan.
+    saveAll: Boolean = false,
+    // True jika pengguna belum pernah menyimpan batas: angka di dialog masih saran bawaan.
+    isFirstSetup: Boolean = false
 ) {
     var monthlyText by remember { mutableStateOf(monthlyLimit.toLong().toString()) }
     val categoryTexts = remember {
@@ -113,6 +118,10 @@ fun BudgetLimitDialog(
                                 .verticalScroll(rememberScrollState())
                                 .padding(horizontal = 20.dp)
                         ) {
+                            if (isFirstSetup) {
+                                SuggestionHint()
+                                Spacer(modifier = Modifier.height(14.dp))
+                            }
                             MonthlyLimitCard(
                                 value = monthlyText,
                                 onValueChange = { monthlyText = it },
@@ -160,17 +169,17 @@ fun BudgetLimitDialog(
                         }
 
                         DialogActions(
-                            canSave = isValid && hasChanges,
+                            canSave = isValid && (hasChanges || saveAll),
                             onDismiss = onDismiss,
                             onSave = {
                                 val monthly = parsedMonthly ?: return@DialogActions
                                 val changedMonthly = monthly
-                                    .takeIf { it != monthlyLimit.toLong() }
+                                    .takeIf { saveAll || it != monthlyLimit.toLong() }
                                     ?.toDouble()
                                 val changedCategories = categoryLimits
                                     .mapNotNull { (name, original) ->
                                         val amount = parsedCategories[name] ?: return@mapNotNull null
-                                        if (amount != original.toLong()) name to amount.toDouble() else null
+                                        if (saveAll || amount != original.toLong()) name to amount.toDouble() else null
                                     }
                                     .toMap()
                                 onSave(changedMonthly, changedCategories)
@@ -199,7 +208,7 @@ private fun DialogHeader() {
             Icon(
                 painter = painterResource(R.drawable.ic_settings),
                 contentDescription = null,
-                tint = WalleyDarkNavy,
+                tint = TextDarkPrimary,
                 modifier = Modifier.size(20.dp)
             )
         }
@@ -377,7 +386,7 @@ private fun CategoryLimitRow(
             Icon(
                 painter = painterResource(iconRes),
                 contentDescription = name,
-                tint = WalleyDarkNavy,
+                tint = TextDarkPrimary,
                 modifier = Modifier.size(20.dp)
             )
         }
@@ -481,6 +490,7 @@ private fun DialogActions(
             onClick = onSave,
             enabled = canSave,
             shape = RoundedCornerShape(14.dp),
+            border = if (isWalleyDark) androidx.compose.foundation.BorderStroke(1.dp, WalleyCardBorder) else null,
             colors = ButtonDefaults.buttonColors(
                 containerColor = WalleyDarkNavy,
                 contentColor = Color.White,
@@ -546,3 +556,36 @@ private object ThousandsSeparatorTransformation : VisualTransformation {
 private val OverLimitOnNavy = Color(0xFFFCA5A5)
 
 private const val MAX_DIGITS = 13
+
+/**
+ * Keterangan untuk pengguna yang belum pernah menyimpan batas: angka di dialog hanya saran,
+ * dan batas baru berlaku setelah Simpan ditekan.
+ */
+@Composable
+private fun SuggestionHint() {
+    Row(
+        verticalAlignment = Alignment.Top,
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(12.dp))
+            .background(WalleyCyan.copy(alpha = 0.08f))
+            .border(1.dp, WalleyCyan.copy(alpha = 0.25f), RoundedCornerShape(12.dp))
+            .padding(horizontal = 12.dp, vertical = 10.dp)
+    ) {
+        Icon(
+            painter = painterResource(R.drawable.ic_info),
+            contentDescription = null,
+            tint = WalleyCyan,
+            modifier = Modifier
+                .padding(top = 1.dp)
+                .size(16.dp)
+        )
+        Spacer(modifier = Modifier.width(8.dp))
+        Text(
+            text = "Angka di bawah masih saran. Ubah sesuai kebutuhanmu, lalu tekan Simpan supaya batas mulai berlaku.",
+            color = TextDarkPrimary,
+            fontSize = 12.sp,
+            lineHeight = 17.sp
+        )
+    }
+}
