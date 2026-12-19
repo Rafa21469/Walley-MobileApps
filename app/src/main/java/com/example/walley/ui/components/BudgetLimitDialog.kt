@@ -247,7 +247,7 @@ private fun MonthlyLimitCard(
         modifier = Modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(20.dp))
-            .background(WalleyDarkNavy)
+            .background(WalleyHeroBrush)
             .padding(20.dp)
     ) {
         Text(

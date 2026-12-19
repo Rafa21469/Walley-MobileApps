@@ -3,7 +3,9 @@ package com.example.walley.ui.theme
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.ReadOnlyComposable
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.luminance
 
 // Nilai tetap mode terang (dipakai untuk membangun LightColorScheme di Theme.kt).
@@ -13,12 +15,16 @@ val LightBorderFixed = Color(0xFFE2E8F0)
 val LightBadgeFixed = Color(0xFFF1F5F9)
 
 // Nilai tetap mode gelap (dipakai untuk membangun DarkColorScheme di Theme.kt).
-val DarkBackgroundFixed = Color(0xFF070E17)
-val DarkCardFixed = Color(0xFF162A45)
-val DarkBorderFixed = Color(0xFF2B476E)
-val DarkBadgeFixed = Color(0xFF1F3657)
-val DarkTextSecondaryFixed = Color(0xFFB4C2D6)
-val DarkTextMutedFixed = Color(0xFF8395AE)
+// Palet monokrom "premium": latar hampir hitam, kartu abu arang, teks putih ke abu-abu.
+val DarkBackgroundFixed = Color(0xFF0A0A0B)
+val DarkCardFixed = Color(0xFF17171A)
+val DarkBorderFixed = Color(0xFF2A2A2F)
+val DarkBadgeFixed = Color(0xFF232327)
+val DarkTextSecondaryFixed = Color(0xFFA1A1AA)
+val DarkTextMutedFixed = Color(0xFF71717A)
+
+/** Kartu utama (hero) di mode gelap: gradasi diagonal abu terang ke hitam. */
+private val DarkHeroGradient = listOf(Color(0xFF3A3A40), Color(0xFF1C1C20), Color(0xFF0E0E10))
 
 /**
  * Teks gelap yang TIDAK ikut tema. Pakai ini untuk teks/ikon di atas latar yang selalu terang
@@ -46,7 +52,28 @@ val WalleyCardBorder: Color
     get() = MaterialTheme.colorScheme.outlineVariant
 
 // Dark Navy Header & Main Buttons
-val WalleyDarkNavy = Color(0xFF091731)
+/** Navy asli, tidak ikut tema (untuk tempat yang memang harus navy di kedua tema). */
+val WalleyNavyFixed = Color(0xFF091731)
+
+/** Tombol utama dan aksen gelap: navy di mode terang, abu arang di mode gelap. */
+val WalleyDarkNavy: Color
+    @Composable @ReadOnlyComposable
+    get() = if (isWalleyDark) Color(0xFF2A2A2F) else WalleyNavyFixed
+
+/** Latar kartu utama (hero): navy polos di mode terang, gradasi hitam-abu di mode gelap. */
+val WalleyHeroBrush: Brush
+    @Composable @ReadOnlyComposable
+    get() = if (isWalleyDark) Brush.linearGradient(DarkHeroGradient) else SolidColor(WalleyNavyFixed)
+
+/** Garis tepi tipis kartu hero; hanya terlihat di mode gelap supaya kartu tidak tenggelam. */
+val WalleyHeroBorder: Color
+    @Composable @ReadOnlyComposable
+    get() = if (isWalleyDark) Color.White.copy(alpha = 0.10f) else Color.Transparent
+
+/** Jalur progress dan garis pemisah di dalam kartu hero. */
+val WalleyHeroTrack: Color
+    @Composable @ReadOnlyComposable
+    get() = if (isWalleyDark) Color.White.copy(alpha = 0.12f) else Color(0xFF1E2D42)
 val WalleyHeaderCard = Color(0xFF0D1F36)
 
 // Accents
@@ -84,17 +111,46 @@ val TextLightSecondary = Color(0xFF94A3B8)
 
 // Income & Expense
 val IncomeCyan = Color(0xFF00BCD4)
-val ExpenseRed = Color(0xFFDC2626)
+/** Merah asli untuk latar tombol berteks putih (kontras tetap cukup di kedua tema). */
+val ExpenseRedFixed = Color(0xFFDC2626)
+
+/** Merah untuk teks, ikon, dan bar: lebih lembut (salmon) di mode gelap supaya tidak terasa keras di latar hitam. */
+val ExpenseRed: Color
+    @Composable @ReadOnlyComposable
+    get() = if (isWalleyDark) Color(0xFFF87171) else ExpenseRedFixed
+
+/** Tombol kapsul sekunder (Ubah batas, Atur batas anggaran): cyan lembut di mode terang, abu netral di mode gelap. */
+val SoftButtonBg: Color
+    @Composable @ReadOnlyComposable
+    get() = if (isWalleyDark) Color.White.copy(alpha = 0.06f) else WalleyCyan.copy(alpha = 0.08f)
+
+val SoftButtonBorder: Color
+    @Composable @ReadOnlyComposable
+    get() = if (isWalleyDark) DarkBorderFixed else WalleyCyan.copy(alpha = 0.25f)
+
+val SoftButtonIcon: Color
+    @Composable @ReadOnlyComposable
+    get() = if (isWalleyDark) Color(0xFFE4E4E7) else WalleyCyan
 
 /** Latar tile ikon bernuansa cyan: pastel di mode terang, cyan transparan di mode gelap. */
 val IconTileCyan: Color
     @Composable @ReadOnlyComposable
-    get() = if (isWalleyDark) WalleyCyan.copy(alpha = 0.16f) else Color(0xFFE0F7FA)
+    get() = if (isWalleyDark) Color(0xFF26262B) else Color(0xFFE0F7FA)
 
-/** Latar pilihan yang sedang aktif (tombol jenis, chip kategori): navy di mode terang, cyan di mode gelap. */
+/** Warna ikon di atas [IconTileCyan]: cyan di mode terang, putih lembut di mode gelap (monokrom). */
+val IconTileTint: Color
+    @Composable @ReadOnlyComposable
+    get() = if (isWalleyDark) Color(0xFFE4E4E7) else WalleyCyan
+
+/** Tombol tambah (FAB): lime di mode terang, putih di mode gelap supaya tidak bersaing dengan aksen cyan. */
+val FabFill: Color
+    @Composable @ReadOnlyComposable
+    get() = if (isWalleyDark) Color(0xFFF4F4F5) else WalleyLimeYellow
+
+/** Latar pilihan yang sedang aktif (tombol jenis, chip kategori): navy di mode terang, putih di mode gelap. */
 val SelectedFill: Color
     @Composable @ReadOnlyComposable
-    get() = if (isWalleyDark) WalleyCyan else WalleyDarkNavy
+    get() = if (isWalleyDark) Color(0xFFF4F4F5) else WalleyNavyFixed
 
 /** Teks di atas [SelectedFill]. */
 val OnSelectedFill: Color

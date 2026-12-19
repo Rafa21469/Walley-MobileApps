@@ -15,11 +15,14 @@ sealed class Screen(val route: String, val title: String? = null, @DrawableRes v
     object AddTransaction : Screen("add", "Tambah Transaksi")
     object BudgetHistory : Screen("budget/history", "Riwayat Anggaran")
     object AppSources : Screen("sources", "Sumber Transaksi")
+    object Export : Screen("export", "Ekspor Data")
+    object More : Screen("more", "Lainnya", R.drawable.ic_layout_grid)
     object Onboarding : Screen("onboarding", "Selamat Datang")
 }
 
 val bottomNavScreens = listOf(
     Screen.Transactions,
     Screen.Summary,
-    Screen.Budget
+    Screen.Budget,
+    Screen.More
 )

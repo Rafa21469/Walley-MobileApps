@@ -58,8 +58,7 @@ import java.util.Locale
 @Composable
 fun SummaryScreen(
     viewModel: TransactionsViewModel = viewModel(),
-    onNavigateToBudget: () -> Unit = {},
-    onOpenDrawer: () -> Unit = {}
+    onNavigateToBudget: () -> Unit = {}
 ) {
     val transactions by viewModel.transactionsState.collectAsState()
 
@@ -179,36 +178,25 @@ fun SummaryScreen(
             // Dark Header Card
             item {
                 Card(
-                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer),
+                    colors = CardDefaults.cardColors(containerColor = Color.Transparent),
                     shape = RoundedCornerShape(20.dp),
                     modifier = Modifier
                         .fillMaxWidth()
                         .padding(top = 16.dp)
                         .border(1.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(20.dp))
+                    .background(WalleyHeroBrush, RoundedCornerShape(20.dp))
                 ) {
                     Column(
                         modifier = Modifier
                             .fillMaxWidth()
                             .padding(20.dp)
                     ) {
-                        // Header Row: Menu Sidebar di Kiri, Navigasi Bulan di Kanan
+                        // Header: navigasi bulan
                         Row(
                             modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.SpaceBetween,
                             verticalAlignment = Alignment.CenterVertically
                         ) {
-                            IconButton(
-                                onClick = onOpenDrawer,
-                                modifier = Modifier.size(28.dp)
-                            ) {
-                                Icon(
-                                    painter = painterResource(R.drawable.ic_menu),
-                                    contentDescription = "Menu Sidebar",
-                                    tint = Color.White,
-                                    modifier = Modifier.size(22.dp)
-                                )
-                            }
-
                             MonthSwitcher(
                                 label = selectedMonthLabel,
                                 monthOffset = monthOffset,
@@ -500,7 +488,7 @@ fun SummaryScreen(
                         Text("Belum ada transaksi pengeluaran bulan ini.", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 13.sp)
                     } else {
                         topExpenses.forEachIndexed { index, tx ->
-                            val color = categoryColor(tx.categoryName)
+                            val color = categoryColor(tx.categoryName, isWalleyDark)
                             val dateLabel = if (tx.timestamp > 0L) dateFormat.format(java.util.Date(tx.timestamp)) else tx.dayGroup
                             Row(verticalAlignment = Alignment.CenterVertically) {
                                 Box(
@@ -665,7 +653,16 @@ private val CustomCategoryColors = listOf(
     Color(0xFF84CC16)
 )
 
-private fun categoryColor(name: String): Color = when {
+/**
+ * Di mode gelap warna kategori diredam (dicampur sedikit ke abu) supaya grafik tidak terlalu
+ * mencolok di latar hitam; tiap kategori tetap bisa dibedakan.
+ */
+private fun categoryColor(name: String, dark: Boolean = false): Color {
+    val base = categoryBaseColor(name)
+    return if (dark) androidx.compose.ui.graphics.lerp(base, Color(0xFF8A8A92), 0.30f) else base
+}
+
+private fun categoryBaseColor(name: String): Color = when {
     name.contains("Makan", ignoreCase = true) || name.contains("Minum", ignoreCase = true) -> WalleyCyan
     name.contains("Hiburan", ignoreCase = true) -> Color(0xFFF59E0B)
     name.contains("Belanja", ignoreCase = true) -> Color(0xFF8B5CF6)
@@ -690,6 +687,7 @@ private fun CategoryDonutChart(
 ) {
     val total = shares.sumOf { it.fraction.toDouble() }.toFloat().takeIf { it > 0f } ?: 1f
     Box(contentAlignment = Alignment.Center, modifier = modifier.size(168.dp)) {
+        val darkChart = isWalleyDark
         Canvas(modifier = Modifier.fillMaxSize()) {
             val strokeWidth = 20.dp.toPx()
             val inset = strokeWidth / 2
@@ -699,7 +697,7 @@ private fun CategoryDonutChart(
             var start = -90f
             shares.forEachIndexed { index, share ->
                 val sweep = share.fraction / total * 360f
-                val base = categoryColor(share.name)
+                val base = categoryColor(share.name, darkChart)
                 drawArc(
                     color = if (index == selectedIndex) base else base.copy(alpha = 0.3f),
                     startAngle = start + gap / 2,
@@ -752,7 +750,7 @@ fun CategoryProgressRow(
     isSelected: Boolean = false,
     onClick: () -> Unit = {}
 ) {
-    val color = categoryColor(title)
+    val color = categoryColor(title, isWalleyDark)
     Column(
         modifier = Modifier
             .fillMaxWidth()

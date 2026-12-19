@@ -51,8 +51,7 @@ fun TransactionsScreen(
     skipInitialPermissionDialog: Boolean = false,
     onNavigateToAddTransaction: () -> Unit,
     onNavigateToReviewTransaction: (String) -> Unit,
-    onNavigateToAppSources: () -> Unit,
-    onOpenDrawer: () -> Unit = {}
+    onNavigateToAppSources: () -> Unit
 ) {
     val context = LocalContext.current
     var showPermissionDialog by remember { mutableStateOf(false) }
@@ -132,7 +131,7 @@ fun TransactionsScreen(
         floatingActionButton = {
             FloatingActionButton(
                 onClick = onNavigateToAddTransaction,
-                containerColor = WalleyLimeYellow,
+                containerColor = FabFill,
                 contentColor = Color.Black,
                 shape = CircleShape,
                 modifier = Modifier.size(56.dp)
@@ -154,12 +153,13 @@ fun TransactionsScreen(
         ) {
             // Header Section Card
             Card(
-                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer),
+                colors = CardDefaults.cardColors(containerColor = Color.Transparent),
                 shape = RoundedCornerShape(20.dp),
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(16.dp)
                     .border(1.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(20.dp))
+                    .background(WalleyHeroBrush, RoundedCornerShape(20.dp))
             ) {
                 Column(
                     modifier = Modifier
@@ -171,15 +171,6 @@ fun TransactionsScreen(
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        IconButton(onClick = onOpenDrawer) {
-                            Icon(
-                                painter = painterResource(R.drawable.ic_menu),
-                                contentDescription = "Menu Sidebar",
-                                tint = Color.White,
-                                modifier = Modifier.size(22.dp)
-                            )
-                        }
-
                         MonthSwitcher(
                             label = selectedMonthLabel,
                             monthOffset = monthOffset,
@@ -263,7 +254,7 @@ fun TransactionsScreen(
                                 .height(6.dp)
                                 .clip(RoundedCornerShape(3.dp)),
                             color = WalleyCyan,
-                            trackColor = Color(0xFF1E2D42),
+                            trackColor = WalleyHeroTrack,
                             gapSize = 0.dp,
                             drawStopIndicator = {}
                         )
@@ -509,7 +500,7 @@ fun TransactionItemRow(
                         Icon(
                             painter = painterResource(customCategoryIconRes(customCategory.iconKey)),
                             contentDescription = null,
-                            tint = WalleyCyan,
+                            tint = IconTileTint,
                             modifier = Modifier.size(20.dp)
                         )
                     } else {

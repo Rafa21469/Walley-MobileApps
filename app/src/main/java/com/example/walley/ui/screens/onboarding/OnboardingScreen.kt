@@ -272,7 +272,7 @@ private fun AccountSelectionStep(
                             Icon(
                                 painter = painterResource(id = R.drawable.ic_cloud_sync),
                                 contentDescription = null,
-                                tint = WalleyCyan,
+                                tint = IconTileTint,
                                 modifier = Modifier.size(20.dp)
                             )
                         }
@@ -705,7 +705,7 @@ private fun NotificationIntroStep(
                                 Icon(
                                     painter = painterResource(id = R.drawable.ic_utensils),
                                     contentDescription = null,
-                                    tint = WalleyCyan,
+                                    tint = IconTileTint,
                                     modifier = Modifier.size(20.dp)
                                 )
                             }

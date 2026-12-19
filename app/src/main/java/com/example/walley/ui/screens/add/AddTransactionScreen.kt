@@ -23,6 +23,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.walley.model.Category
 import com.example.walley.model.TransactionType
+import com.example.walley.ui.components.SlidingSegmentedControl
 import com.example.walley.ui.components.TransactionDateTimeField
 import com.example.walley.ui.components.WalleyIcons
 import com.example.walley.ui.components.CategoryPicker
@@ -115,58 +116,21 @@ fun AddTransactionScreen(
             // Jenis Transaksi Segmented Control
             Text("Jenis Transaksi", color = TextDarkSecondary, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
             Spacer(modifier = Modifier.height(6.dp))
-            Card(
-                colors = CardDefaults.cardColors(containerColor = WalleyCardWhite),
-                shape = RoundedCornerShape(12.dp),
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .border(1.dp, WalleyCardBorder, RoundedCornerShape(12.dp))
-                    .padding(4.dp)
-            ) {
-                Row(modifier = Modifier.fillMaxWidth()) {
-                    Box(
-                        modifier = Modifier
-                            .weight(1f)
-                            .height(44.dp)
-                            .clip(RoundedCornerShape(8.dp))
-                            .background(if (selectedType == TransactionType.EXPENSE) SelectedFill else Color.Transparent)
-                            .clickable {
-                                selectedType = TransactionType.EXPENSE
-                                if (selectedCategory == "Pemasukan") {
-                                    selectedCategory = "Makan & Minum"
-                                }
-                            },
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Text(
-                            text = "Pengeluaran",
-                            color = if (selectedType == TransactionType.EXPENSE) OnSelectedFill else TextDarkPrimary,
-                            fontSize = 14.sp,
-                            fontWeight = FontWeight.Bold
-                        )
-                    }
-
-                    Box(
-                        modifier = Modifier
-                            .weight(1f)
-                            .height(44.dp)
-                            .clip(RoundedCornerShape(8.dp))
-                            .background(if (selectedType == TransactionType.INCOME) SelectedFill else Color.Transparent)
-                            .clickable {
-                                selectedType = TransactionType.INCOME
-                                selectedCategory = "Pemasukan"
-                            },
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Text(
-                            text = "Pemasukan",
-                            color = if (selectedType == TransactionType.INCOME) OnSelectedFill else TextDarkPrimary,
-                            fontSize = 14.sp,
-                            fontWeight = FontWeight.Bold
-                        )
+            SlidingSegmentedControl(
+                options = listOf("Pengeluaran", "Pemasukan"),
+                selectedIndex = if (selectedType == TransactionType.INCOME) 1 else 0,
+                onSelect = { index ->
+                    if (index == 1) {
+                        selectedType = TransactionType.INCOME
+                        selectedCategory = "Pemasukan"
+                    } else {
+                        selectedType = TransactionType.EXPENSE
+                        if (selectedCategory == "Pemasukan") {
+                            selectedCategory = "Makan & Minum"
+                        }
                     }
                 }
-            }
+            )
 
             Spacer(modifier = Modifier.height(16.dp))
 

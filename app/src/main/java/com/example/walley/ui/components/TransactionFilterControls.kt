@@ -55,6 +55,7 @@ import com.example.walley.ui.theme.TextDarkSecondary
 import com.example.walley.ui.theme.WalleyCardBorder
 import com.example.walley.ui.theme.WalleyCardWhite
 import com.example.walley.ui.theme.WalleyCyan
+import com.example.walley.ui.theme.InkFixed
 import com.example.walley.ui.theme.WalleyDarkNavy
 import com.example.walley.util.TransactionFilter
 import com.example.walley.util.TransactionSourceKind
@@ -139,7 +140,7 @@ fun TransactionSearchBar(
                         .size(16.dp)
                         .background(if (isWalleyDark) WalleyLimeYellow else WalleyCyan, CircleShape)
                 ) {
-                    Text("$activeFilterCount", color = WalleyDarkNavy, fontSize = 10.sp, fontWeight = FontWeight.Bold)
+                    Text("$activeFilterCount", color = InkFixed, fontSize = 10.sp, fontWeight = FontWeight.Bold)
                 }
             }
         }

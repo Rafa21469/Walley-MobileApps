@@ -8,7 +8,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.graphics.Color
 
 private val LightColorScheme = lightColorScheme(
-    primary = WalleyDarkNavy,
+    primary = WalleyNavyFixed,
     onPrimary = TextLightPrimary,
     secondary = WalleyCyan,
     onSecondary = TextLightPrimary,
@@ -18,12 +18,12 @@ private val LightColorScheme = lightColorScheme(
     onSurface = InkFixed,
     onSurfaceVariant = Color(0xFF475569),
     outlineVariant = LightBorderFixed,
-    surfaceContainer = WalleyDarkNavy
+    surfaceContainer = WalleyNavyFixed
 )
 
 private val DarkColorScheme = darkColorScheme(
     primary = WalleyCyan,
-    onPrimary = WalleyDarkNavy,
+    onPrimary = InkFixed,
     secondary = WalleyLimeYellow,
     onSecondary = InkFixed,
     background = DarkBackgroundFixed,
@@ -32,7 +32,7 @@ private val DarkColorScheme = darkColorScheme(
     onSurface = Color(0xFFFFFFFF),
     onSurfaceVariant = DarkTextSecondaryFixed,
     outlineVariant = DarkBorderFixed,
-    surfaceContainer = Color(0xFF0F233D)
+    surfaceContainer = Color(0xFF1C1C1F)
 )
 
 @Composable

@@ -67,6 +67,7 @@ import com.example.walley.ui.theme.BadgeManualBg
 import com.example.walley.ui.theme.BadgeReviewText
 import com.example.walley.ui.theme.ExpenseRed
 import com.example.walley.ui.theme.IconTileCyan
+import com.example.walley.ui.theme.IconTileTint
 import com.example.walley.ui.theme.TextDarkMuted
 import com.example.walley.ui.theme.TextDarkPrimary
 import com.example.walley.ui.theme.TextDarkSecondary
@@ -74,6 +75,7 @@ import com.example.walley.ui.theme.WalleyCardBorder
 import com.example.walley.ui.theme.WalleyCardWhite
 import com.example.walley.ui.theme.WalleyCyan
 import com.example.walley.ui.theme.WalleyDarkNavy
+import com.example.walley.ui.theme.WalleyHeroBrush
 import com.example.walley.ui.theme.isWalleyDark
 import com.example.walley.util.BudgetHistory
 import com.example.walley.util.ExpenseEntry
@@ -189,7 +191,7 @@ private fun ChartCard(months: List<MonthBudgetSummary>, selectedIndex: Int, onSe
         modifier = Modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(20.dp))
-            .background(WalleyDarkNavy)
+            .background(WalleyHeroBrush)
             .then(if (isWalleyDark) Modifier.border(1.dp, WalleyCardBorder, RoundedCornerShape(20.dp)) else Modifier)
             .padding(20.dp)
     ) {
@@ -376,7 +378,7 @@ private fun EmptyHistoryCard() {
             .border(1.dp, WalleyCardBorder, RoundedCornerShape(16.dp))
             .padding(16.dp)
     ) {
-        IconBox(R.drawable.ic_chart_column, IconTileCyan, WalleyCyan)
+        IconBox(R.drawable.ic_chart_column, IconTileCyan, IconTileTint)
         Spacer(modifier = Modifier.width(12.dp))
         Column {
             Text("Belum ada pengeluaran", color = TextDarkPrimary, fontSize = 15.sp, fontWeight = FontWeight.Bold)

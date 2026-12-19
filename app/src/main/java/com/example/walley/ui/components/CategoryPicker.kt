@@ -63,7 +63,9 @@ import com.example.walley.model.CustomCategory
 import com.example.walley.model.CustomCategoryRules
 import com.example.walley.ui.theme.BadgeManualBg
 import com.example.walley.ui.theme.ExpenseRed
+import com.example.walley.ui.theme.ExpenseRedFixed
 import com.example.walley.ui.theme.IconTileCyan
+import com.example.walley.ui.theme.IconTileTint
 import com.example.walley.ui.theme.OnSelectedFill
 import com.example.walley.ui.theme.SelectedFill
 import com.example.walley.ui.theme.TextDarkMuted
@@ -454,7 +456,7 @@ private fun CategoryPreview(name: String, iconKey: String) {
                 Icon(
                     painter = painterResource(customCategoryIconRes(iconKey)),
                     contentDescription = null,
-                    tint = WalleyCyan,
+                    tint = IconTileTint,
                     modifier = Modifier.size(20.dp)
                 )
             }
@@ -546,7 +548,7 @@ private fun DeleteCategoryDialog(categoryName: String, onConfirm: () -> Unit, on
         confirmButton = {
             Button(
                 onClick = onConfirm,
-                colors = ButtonDefaults.buttonColors(containerColor = ExpenseRed, contentColor = Color.White),
+                colors = ButtonDefaults.buttonColors(containerColor = ExpenseRedFixed, contentColor = Color.White),
                 shape = RoundedCornerShape(10.dp)
             ) {
                 Text("Hapus", fontSize = 14.sp, fontWeight = FontWeight.Bold)

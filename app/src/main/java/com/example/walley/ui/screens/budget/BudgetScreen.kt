@@ -271,12 +271,14 @@ internal fun BudgetHeroCard(state: BudgetState, forecast: ForecastResult) {
     val isOver = state.level == BudgetLevel.OVER_LIMIT
     val onNavyMuted = Color.White.copy(alpha = 0.7f)
     val onNavyFaint = Color.White.copy(alpha = 0.55f)
-    val navyLine = Color(0xFF1E2D42)
+    val navyLine = WalleyHeroTrack
 
     Card(
-        colors = CardDefaults.cardColors(containerColor = WalleyDarkNavy),
+        colors = CardDefaults.cardColors(containerColor = Color.Transparent),
         shape = RoundedCornerShape(20.dp),
         modifier = Modifier.fillMaxWidth()
+            .background(WalleyHeroBrush, RoundedCornerShape(20.dp))
+            .border(1.dp, WalleyHeroBorder, RoundedCornerShape(20.dp))
     ) {
         Column(modifier = Modifier.padding(20.dp)) {
             FlowRow(
@@ -522,7 +524,7 @@ internal fun CategoryBudgetRow(item: CategoryBudget) {
             .padding(horizontal = 16.dp, vertical = 14.dp),
         verticalAlignment = Alignment.Top
     ) {
-        IconTile(categoryIconFor(item.categoryName), item.categoryName, IconTileCyan, WalleyCyan)
+        IconTile(categoryIconFor(item.categoryName), item.categoryName, IconTileCyan, IconTileTint)
         Spacer(modifier = Modifier.width(12.dp))
         Column(modifier = Modifier.weight(1f)) {
             // Nama dan nominal utama sejajar; jika tidak muat, nominal turun utuh (sudah berlabel).
@@ -662,7 +664,7 @@ private fun BudgetEmptyCard(title: String, message: String, onSetup: (() -> Unit
     WalleyBorderCard {
         Column(modifier = Modifier.padding(16.dp)) {
             Row(verticalAlignment = Alignment.Top) {
-                IconTile(R.drawable.ic_settings, title, IconTileCyan, WalleyCyan)
+                IconTile(R.drawable.ic_settings, title, IconTileCyan, IconTileTint)
                 Spacer(modifier = Modifier.width(12.dp))
                 Column(modifier = Modifier.weight(1f)) {
                     Text(title, color = TextDarkPrimary, fontSize = 15.sp, lineHeight = 20.sp, fontWeight = FontWeight.Bold)
@@ -680,15 +682,15 @@ private fun BudgetEmptyCard(title: String, message: String, onSetup: (() -> Unit
                 modifier = Modifier
                     .fillMaxWidth()
                     .clip(RoundedCornerShape(12.dp))
-                    .background(WalleyCyan.copy(alpha = 0.08f))
-                    .border(1.dp, WalleyCyan.copy(alpha = 0.25f), RoundedCornerShape(12.dp))
+                    .background(SoftButtonBg)
+                    .border(1.dp, SoftButtonBorder, RoundedCornerShape(12.dp))
                     .clickable(role = Role.Button, onClick = onSetup)
                     .padding(vertical = 12.dp)
             ) {
                 Icon(
                     painter = painterResource(R.drawable.ic_settings),
                     contentDescription = null,
-                    tint = WalleyCyan,
+                    tint = SoftButtonIcon,
                     modifier = Modifier.size(16.dp)
                 )
                 Spacer(modifier = Modifier.width(8.dp))
@@ -705,15 +707,15 @@ private fun EditBudgetButton(onClick: () -> Unit) {
         verticalAlignment = Alignment.CenterVertically,
         modifier = Modifier
             .clip(RoundedCornerShape(12.dp))
-            .background(WalleyCyan.copy(alpha = 0.08f))
-            .border(1.dp, WalleyCyan.copy(alpha = 0.25f), RoundedCornerShape(12.dp))
+            .background(SoftButtonBg)
+            .border(1.dp, SoftButtonBorder, RoundedCornerShape(12.dp))
             .clickable(role = Role.Button, onClickLabel = "Ubah batas anggaran", onClick = onClick)
             .padding(horizontal = 12.dp, vertical = 8.dp)
     ) {
         Icon(
             painter = painterResource(R.drawable.ic_settings),
             contentDescription = null,
-            tint = WalleyCyan,
+            tint = SoftButtonIcon,
             modifier = Modifier.size(16.dp)
         )
         Spacer(modifier = Modifier.width(6.dp))
@@ -751,6 +753,8 @@ private fun StatusPill(label: String, background: Color, foreground: Color) {
 }
 
 /** Cyan = aman, amber = hampir habis, merah = sudah melebihi. */
+@Composable
+@androidx.compose.runtime.ReadOnlyComposable
 private fun levelColor(level: BudgetLevel): Color = when (level) {
     BudgetLevel.SAFE -> WalleyCyan
     BudgetLevel.NEAR_LIMIT -> BadgeReviewText
@@ -803,7 +807,7 @@ private fun HistoryEntryCard(onClick: () -> Unit) {
             .clickable(role = Role.Button, onClickLabel = "Buka riwayat anggaran", onClick = onClick)
             .padding(16.dp)
     ) {
-        IconTile(R.drawable.ic_chart_column, "Riwayat anggaran", IconTileCyan, WalleyCyan)
+        IconTile(R.drawable.ic_chart_column, "Riwayat anggaran", IconTileCyan, IconTileTint)
         Spacer(modifier = Modifier.width(12.dp))
         Column(modifier = Modifier.weight(1f)) {
             Text("Riwayat anggaran", color = TextDarkPrimary, fontSize = 15.sp, fontWeight = FontWeight.Bold)
