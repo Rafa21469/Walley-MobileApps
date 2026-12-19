@@ -5,11 +5,19 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.viewModels
+import androidx.compose.animation.Crossfade
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import com.example.walley.notification.BudgetNotifier
 import com.example.walley.ui.navigation.WalleyMainApp
+import com.example.walley.ui.screens.splash.SplashScreen
 import com.example.walley.ui.screens.transactions.TransactionsViewModel
 import com.example.walley.ui.theme.WalleyTheme
 import com.example.walley.util.NotificationPermissionHelper
+import kotlinx.coroutines.delay
 
 class MainActivity : ComponentActivity() {
 
@@ -22,7 +30,15 @@ class MainActivity : ComponentActivity() {
         createNotificationChannel()
         setContent {
             WalleyTheme {
-                WalleyMainApp()
+                // Saveable agar splash tidak muncul lagi saat layar diputar.
+                var showSplash by rememberSaveable { mutableStateOf(true) }
+                LaunchedEffect(Unit) {
+                    delay(1200)
+                    showSplash = false
+                }
+                Crossfade(targetState = showSplash, label = "splash") { splash ->
+                    if (splash) SplashScreen() else WalleyMainApp()
+                }
             }
         }
     }

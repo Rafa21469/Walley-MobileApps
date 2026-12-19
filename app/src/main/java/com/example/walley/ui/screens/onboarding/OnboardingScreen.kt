@@ -142,18 +142,32 @@ private fun StepIndicatorHeader(
 
 @Composable
 private fun WalleyBrandHeader() {
-    Text(
-        text = "Walley",
-        color = TextDarkPrimary,
-        fontSize = 26.sp,
-        fontWeight = FontWeight.Bold
-    )
-    Spacer(modifier = Modifier.height(2.dp))
-    Text(
-        text = "Small spends, all accounted for.",
-        color = TextDarkMuted,
-        fontSize = 14.sp
-    )
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(12.dp)
+    ) {
+        Image(
+            painter = painterResource(id = R.drawable.ic_walley_logo_img),
+            contentDescription = "Walley Logo",
+            modifier = Modifier
+                .size(44.dp)
+                .clip(RoundedCornerShape(10.dp))
+        )
+        Column {
+            Text(
+                text = "Walley",
+                color = TextDarkPrimary,
+                fontSize = 26.sp,
+                fontWeight = FontWeight.Bold
+            )
+            Spacer(modifier = Modifier.height(2.dp))
+            Text(
+                text = "Small spends, all accounted for.",
+                color = TextDarkMuted,
+                fontSize = 14.sp
+            )
+        }
+    }
 }
 
 @Composable

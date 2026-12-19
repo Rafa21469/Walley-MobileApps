@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp"
+    android:height="24dp"
+    android:viewportWidth="24"
+    android:viewportHeight="24">
+    <!-- Livin' Mandiri Navy Background -->
+    <path
+        android:fillColor="#002D62"
+        android:pathData="M12,0A12,12 0,1,0 24,12 12,12 0,0,0 12,0Z" />
+    <!-- Yellow Mandiri Ribbon Wave -->
+    <path
+        android:fillColor="#F2AC00"
+        android:pathData="M5,10C7.5,7.5 11.5,7.5 14,10C16.5,12.5 19,12.5 21,11V13.5C18.5,15 15.5,14.5 13.5,12.5C11.5,10.5 8.5,10.5 6.5,12.5L5,10Z" />
+    <!-- White 'livin' text emblem -->
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M7,15.5H8.5V17.5H7V15.5ZM10,15.5H11.5V17.5H10V15.5ZM13,15.5H14.5V17.5H13V15.5Z" />
+</vector>

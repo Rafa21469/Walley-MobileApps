@@ -1,15 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
     android:width="24dp"
     android:height="24dp"
     android:viewportWidth="24"
     android:viewportHeight="24">
-  <path
-      android:fillColor="#4C3494"
-      android:pathData="M12,12m-12,0a12,12 0,1 1,24 0a12,12 0,1 1,-24 0" />
-  <path
-      android:fillColor="#FFFFFF"
-      android:pathData="M12,12m-6.5,0a6.5,6.5 0,1 1,13 0a6.5,6.5 0,1 1,-13 0" />
-  <path
-      android:fillColor="#4C3494"
-      android:pathData="M12,12m-3.5,0a3.5,3.5 0,1 1,7 0a3.5,3.5 0,1 1,-7 0" />
+    <!-- OVO Purple Background -->
+    <path
+        android:fillColor="#4C2A86"
+        android:pathData="M12,0A12,12 0,1,0 24,12 12,12 0,0,0 12,0Z" />
+    <!-- OVO White 'O' Ring Logo -->
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M12,5.2A6.8,6.8 0,1,0 18.8,12 6.8,6.8 0,0,0 12,5.2ZM12,15.2A3.2,3.2 0,1,1 15.2,12 3.2,3.2 0,0,1 12,15.2Z" />
 </vector>

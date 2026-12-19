@@ -318,6 +318,34 @@ fun AppSourcesScreen(
     }
 }
 
+private fun getSourceIconResId(appName: String, packageName: String): Int? {
+    val name = appName.lowercase()
+    val pkg = packageName.lowercase()
+    return when {
+        name.contains("gmail") || pkg.contains("gmail") -> R.drawable.logo_gmail
+        name.contains("gopay") || pkg.contains("gopay") || pkg.contains("gojek") -> R.drawable.logo_gopay
+        name.contains("dana") || pkg.contains("dana") -> R.drawable.logo_dana
+        name.contains("shopeepay") || name.contains("shopee") || pkg.contains("shopee") -> R.drawable.logo_shopeepay
+        name.contains("ovo") || pkg.contains("ovo") -> R.drawable.logo_ovo
+        name.contains("linkaja") || pkg.contains("linkaja") || pkg.contains("telkom.mwallet") -> R.drawable.logo_linkaja
+        name.contains("bca") || pkg.contains("bca") -> R.drawable.logo_bca
+        name.contains("mandiri") || name.contains("livin") || pkg.contains("mandiri") -> R.drawable.logo_mandiri
+        name.contains("bni") || name.contains("wondr") || pkg.contains("bni") -> R.drawable.logo_bni
+        name.contains("seabank") || pkg.contains("seabank") -> R.drawable.logo_seabank
+        name.contains("bri") || name.contains("brimo") || pkg.contains("bri") -> R.drawable.logo_bri
+        name.contains("jago") || pkg.contains("jago") -> R.drawable.logo_jago
+        name.contains("bsi") || name.contains("byond") || pkg.contains("bsi") -> R.drawable.logo_bsi
+        name.contains("octo") || pkg.contains("cimb") -> R.drawable.logo_cimb
+        name.contains("permata") || pkg.contains("permata") -> R.drawable.logo_permata
+        name.contains("jenius") || pkg.contains("jenius") -> R.drawable.logo_jenius
+        name.contains("neobank") || pkg.contains("neobank") -> R.drawable.logo_neobank
+        name.contains("allo") || pkg.contains("allo") -> R.drawable.logo_allo
+        name.contains("superbank") || pkg.contains("superbank") -> R.drawable.logo_superbank
+        name.contains("krom") || pkg.contains("krom") -> R.drawable.logo_krom
+        else -> null
+    }
+}
+
 @Composable
 fun AppSourceItemRow(
     appSource: AppSource,
@@ -332,12 +360,7 @@ fun AppSourceItemRow(
         horizontalArrangement = Arrangement.SpaceBetween
     ) {
         Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.weight(1f)) {
-            val iconResId = when (appSource.appName) {
-                "DANA" -> R.drawable.ic_dana
-                "GoPay" -> R.drawable.ic_gopay
-                "OVO" -> R.drawable.ic_ovo
-                else -> null
-            }
+            val iconResId = getSourceIconResId(appSource.appName, appSource.packageName)
 
             if (iconResId != null) {
                 Image(

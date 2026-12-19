@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp"
+    android:height="24dp"
+    android:viewportWidth="24"
+    android:viewportHeight="24">
+    <!-- BRI Blue Background -->
+    <path
+        android:fillColor="#00529C"
+        android:pathData="M12,0A12,12 0,1,0 24,12 12,12 0,0,0 12,0Z" />
+    <!-- White BRI 'b' emblem -->
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M6,6.5H9.5C11.5,6.5 13,7.8 13,9.5C13,10.6 12.3,11.5 11.2,12C12.7,12.5 13.5,13.6 13.5,15C13.5,16.8 11.8,17.5 9.5,17.5H6V6.5ZM8.2,8.2V11H9.5C10.4,11 11,10.5 11,9.6C11,8.7 10.4,8.2 9.5,8.2H8.2ZM8.2,12.5V15.8H9.5C10.5,15.8 11.2,15.2 11.2,14.1C11.2,13 10.5,12.5 9.5,12.5H8.2Z" />
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M15,6.5H16.8V17.5H15V6.5Z" />
+</vector>

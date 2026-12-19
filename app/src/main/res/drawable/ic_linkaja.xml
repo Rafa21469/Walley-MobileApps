@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp"
+    android:height="24dp"
+    android:viewportWidth="24"
+    android:viewportHeight="24">
+    <!-- LinkAja Red Background -->
+    <path
+        android:fillColor="#ED1C24"
+        android:pathData="M12,0A12,12 0,1,0 24,12 12,12 0,0,0 12,0Z" />
+    <!-- White 'L' bar -->
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M6.5,6.5H9.5V17.5H6.5Z" />
+    <!-- White 'a' loop emblem -->
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M11.5,10.2C11.5,8.6 12.8,7.5 14.5,7.5C16.2,7.5 17.5,8.6 17.5,10.2V17.5H14.8V16C14.1,17.1 12.9,17.6 11.6,17.6C9.8,17.6 8.5,16.3 8.5,14.6C8.5,12.8 9.8,11.6 11.8,11.6H14.8V10.8C14.8,9.7 14.1,9.2 13.1,9.2C12.1,9.2 11.5,9.7 11.5,10.2ZM14.8,13.2H12C11.2,13.2 10.7,13.7 10.7,14.3C10.7,14.9 11.2,15.4 12,15.4C13.2,15.4 14.8,14.5 14.8,13.2Z" />
+</vector>
