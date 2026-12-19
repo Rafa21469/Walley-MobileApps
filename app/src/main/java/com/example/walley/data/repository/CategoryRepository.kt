@@ -81,6 +81,13 @@ class CategoryRepository private constructor(context: Context) {
         if (prefs.getCustomCategoriesOwner() == null) prefs.setCustomCategoriesOwner(owner)
     }
 
+    /** Saat keluar: kategori kustom milik mode lokal ikut dihapus (aturan sama dengan batas anggaran). */
+    fun clearIfLocalOwner() {
+        if (prefs.getCustomCategoriesOwner() != AppPreferences.LOCAL_BUDGET_OWNER) return
+        prefs.setCustomCategories(emptyList())
+        _customCategories.value = emptyList()
+    }
+
     /** Menyelaraskan dengan dokumen cloud akun [uid] (null = belum ada). */
     fun applyCloudCategories(uid: String, cloud: List<CustomCategory>?): CategorySyncAction {
         val action = decideCategorySync(uid, cloud, prefs.getCustomCategories(), prefs.getCustomCategoriesOwner())

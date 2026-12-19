@@ -183,6 +183,10 @@ class AuthRepository private constructor(context: Context) {
             CredentialManager.create(appContext).clearCredentialState(ClearCredentialStateRequest())
         }
         cloudSync.clearLocalUserData()
+        // Mode lokal tidak punya cadangan cloud: anggaran, riwayat, dan kategori kustomnya
+        // ikut dihapus bersama transaksi supaya pengguna lokal berikutnya mulai dari kosong.
+        budgetRepository.clearIfLocalOwner()
+        categoryRepository.clearIfLocalOwner()
         prefs.setStorageMode(StorageMode.LOCAL)
         _storageMode.value = StorageMode.LOCAL
         _currentUser.value = null

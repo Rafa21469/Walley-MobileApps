@@ -188,10 +188,12 @@ fun BudgetScreen(
                 // Sorotan utama: sisa anggaran bulan ini dan jatah aman hari ini.
                 item { BudgetHeroCard(totalState, totalForecast) }
 
-                // Insight perkiraan akhir bulan (tidak ditampilkan jika anggaran sudah terlampaui:
-                // kartu utama sudah menyampaikannya).
+                // Insight perkiraan akhir bulan. Tidak ditampilkan jika anggaran sudah terlampaui (kartu utama
+                // sudah menyampaikannya) atau data belum cukup (minimal 5 hari dan 3 transaksi): kartu
+                // "Belum cukup data" tidak memberi informasi, jadi baru muncul setelah perkiraan bisa dihitung.
                 if (totalForecast.outlook != ForecastOutlook.NO_LIMIT &&
-                    totalForecast.outlook != ForecastOutlook.ALREADY_OVER
+                    totalForecast.outlook != ForecastOutlook.ALREADY_OVER &&
+                    totalForecast.outlook != ForecastOutlook.INSUFFICIENT_DATA
                 ) {
                     item { ForecastCard(totalForecast, nowMillis) }
                 }
@@ -200,7 +202,7 @@ fun BudgetScreen(
                 item {
                     BudgetEmptyCard(
                         title = "Belum ada batas anggaran",
-                        message = "Atur batas bulanan supaya Walley bisa menghitung sisa anggaran dan jatah harianmu.",
+                        message = "Atur batas bulanan dan per kategori sekaligus supaya Walley bisa menghitung sisa anggaran dan jatah harianmu.",
                         onSetup = { showBudgetDialog = true }
                     )
                 }
@@ -223,8 +225,14 @@ fun BudgetScreen(
                 item {
                     BudgetEmptyCard(
                         title = "Belum ada batas per kategori",
-                        message = "Atur batas untuk Transport, Belanja, dan Hiburan supaya pengeluaran tiap kategori terpantau.",
-                        onSetup = { showBudgetDialog = true }
+                        // Batas bulanan juga belum ada: kartu di atas sudah punya tombol yang membuka dialog
+                        // yang sama, jadi di sini cukup keterangan tanpa tombol kedua.
+                        message = if (hasMonthlyLimit) {
+                            "Atur batas untuk Transport, Belanja, dan Hiburan supaya pengeluaran tiap kategori terpantau."
+                        } else {
+                            "Batas Transport, Belanja, dan Hiburan diatur bersamaan lewat tombol Atur batas anggaran di atas."
+                        },
+                        onSetup = if (hasMonthlyLimit) ({ showBudgetDialog = true }) else null
                     )
                 }
             } else {
@@ -247,7 +255,8 @@ fun BudgetScreen(
                     }
                 }
             },
-            saveAll = !budgetLimits.isFullyConfigured
+            saveAll = !budgetLimits.isFullyConfigured,
+            isFirstSetup = !budgetLimits.hasAnyLimit
         )
     }
 }
@@ -356,6 +365,15 @@ internal fun BudgetHeroCard(state: BudgetState, forecast: ForecastResult) {
                         lineHeight = 17.sp
                     )
                 } else {
+                    // Jatah hari ini sudah terlewati: angka utama pindah ke jatah mulai besok
+                    // (sisa sekarang dibagi sisa hari setelah hari ini), supaya tidak menyesatkan.
+                    val tomorrow = forecast.tomorrowAllowance
+                    val title = if (tomorrow != null) "Jatah aman mulai besok" else "Jatah aman hari ini"
+                    val subtitle = when {
+                        tomorrow != null -> "per hari • ${forecast.daysLeft - 1} hari lagi"
+                        forecast.daysLeft == 1 -> "hari terakhir bulan ini"
+                        else -> "per hari • ${forecast.daysLeft} hari lagi"
+                    }
                     FlowRow(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.SpaceBetween,
@@ -363,16 +381,16 @@ internal fun BudgetHeroCard(state: BudgetState, forecast: ForecastResult) {
                         itemVerticalAlignment = Alignment.CenterVertically
                     ) {
                         Column(modifier = Modifier.padding(end = 12.dp)) {
-                            Text("Jatah aman hari ini", color = onNavyMuted, fontSize = 13.sp, lineHeight = 17.sp)
+                            Text(title, color = onNavyMuted, fontSize = 13.sp, lineHeight = 17.sp)
                             Text(
-                                "untuk ${forecast.daysLeft} hari tersisa",
+                                subtitle,
                                 color = onNavyFaint,
                                 fontSize = 12.sp,
                                 lineHeight = 16.sp
                             )
                         }
                         Text(
-                            text = rupiahKept(allowance),
+                            text = rupiahKept(tomorrow ?: allowance),
                             color = IncomeCyan,
                             fontSize = 18.sp,
                             lineHeight = 24.sp,
@@ -387,12 +405,21 @@ internal fun BudgetHeroCard(state: BudgetState, forecast: ForecastResult) {
                         Spacer(modifier = Modifier.height(8.dp))
                         Text(
                             text = buildAnnotatedString {
-                                append("Terpakai hari ini ${rupiahKept(forecast.spentToday)} • ")
-                                withStyle(SpanStyle(color = Color.White, fontWeight = FontWeight.SemiBold)) {
-                                    if (remainingToday >= 0.0) {
+                                if (remainingToday >= 0.0) {
+                                    append("Terpakai hari ini ${rupiahKept(forecast.spentToday)} • ")
+                                    withStyle(SpanStyle(color = Color.White, fontWeight = FontWeight.SemiBold)) {
                                         append("sisa$NBSP${rupiahKept(remainingToday)}")
-                                    } else {
-                                        append("terlewati$NBSP${rupiahKept(-remainingToday)}")
+                                    }
+                                } else {
+                                    // Jatah terlewati: pola "X dari Y" seperti baris "terpakai dari" di atas,
+                                    // supaya angka jatah tidak terbaca sebagai besar kelebihannya.
+                                    append("Terpakai hari ini ")
+                                    withStyle(SpanStyle(color = Color.White, fontWeight = FontWeight.SemiBold)) {
+                                        append(rupiahKept(forecast.spentToday))
+                                    }
+                                    append(" dari jatah ")
+                                    withStyle(SpanStyle(color = Color.White, fontWeight = FontWeight.SemiBold)) {
+                                        append(rupiahKept(allowance))
                                     }
                                 }
                             },
@@ -631,7 +658,7 @@ private fun WalleyBorderCard(content: @Composable () -> Unit) {
 
 /** Keadaan kosong saat batas anggaran belum diatur, dengan tombol yang membuka dialog. */
 @Composable
-private fun BudgetEmptyCard(title: String, message: String, onSetup: () -> Unit) {
+private fun BudgetEmptyCard(title: String, message: String, onSetup: (() -> Unit)?) {
     WalleyBorderCard {
         Column(modifier = Modifier.padding(16.dp)) {
             Row(verticalAlignment = Alignment.Top) {
@@ -643,6 +670,8 @@ private fun BudgetEmptyCard(title: String, message: String, onSetup: () -> Unit)
                     Text(message, color = TextDarkSecondary, fontSize = 13.sp, lineHeight = 18.sp)
                 }
             }
+            // Tanpa onSetup: kartu hanya keterangan (tombolnya ada di kartu lain).
+            if (onSetup == null) return@Column
             Spacer(modifier = Modifier.height(14.dp))
             // Tombol kapsul cyan lembut, sama dengan tombol "Atur batas anggaran" di Ringkasan.
             Row(

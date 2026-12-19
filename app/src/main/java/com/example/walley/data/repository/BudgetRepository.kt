@@ -73,6 +73,17 @@ class BudgetRepository private constructor(context: Context) {
     }
 
     /**
+     * Dipanggil saat keluar: batas milik mode lokal ikut dihapus bersama transaksinya, supaya
+     * masuk lokal lagi mulai dari kosong. Batas milik akun Google dibiarkan (tersimpan di cloud,
+     * dan dibersihkan otomatis jika pemilik berikutnya berbeda).
+     */
+    fun clearIfLocalOwner() {
+        if (prefs.getBudgetOwner() != AppPreferences.LOCAL_BUDGET_OWNER) return
+        prefs.clearBudgetData()
+        _budgetLimits.value = prefs.getBudgetLimits()
+    }
+
+    /**
      * Menyelaraskan batas di HP dengan dokumen cloud milik [uid] (null = dokumen belum ada).
      * Mengembalikan tindakan yang diambil; [BudgetSyncAction.PushLocal] berarti pemanggil
      * perlu mengirim batas HP ke cloud.

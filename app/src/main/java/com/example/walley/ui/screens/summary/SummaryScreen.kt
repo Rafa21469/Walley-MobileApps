@@ -141,6 +141,7 @@ fun SummaryScreen(
             monthlyLimit = budgetLimits.effectiveMonthly(),
             categoryLimits = budgetLimits.effectiveCategories(),
             saveAll = !budgetLimits.isFullyConfigured,
+            isFirstSetup = !budgetLimits.hasAnyLimit,
             onDismiss = { showBudgetDialog = false },
             onSave = { monthly, categories ->
                 viewModel.saveBudgetLimits(monthly, categories)
