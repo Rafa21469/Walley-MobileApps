@@ -4,6 +4,7 @@ import android.app.Notification
 import android.service.notification.NotificationListenerService
 import android.service.notification.StatusBarNotification
 import android.util.Log
+import com.example.walley.data.local.NotificationDedupStore
 import com.example.walley.data.local.entity.TransactionEntity
 import com.example.walley.data.repository.AppSourceRepository
 import com.example.walley.data.repository.TransactionRepository
@@ -13,18 +14,19 @@ import com.example.walley.model.SourceCategory
 import com.example.walley.model.TransactionType
 import com.example.walley.parser.GmailBankTransferParser
 import com.example.walley.parser.NotificationParserEngine
+import com.example.walley.util.NotificationDedup
+import com.example.walley.util.NotificationEvent
 import com.example.walley.util.NotificationPermissionHelper
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
 import java.util.UUID
-import java.util.concurrent.ConcurrentHashMap
 
 class WalleyNotificationListenerService : NotificationListenerService() {
 
     private val serviceScope = CoroutineScope(Dispatchers.IO + SupervisorJob())
-    private val recentNotifications = ConcurrentHashMap<String, Long>()
+    private val dedupStore by lazy { NotificationDedupStore(applicationContext) }
 
     override fun onListenerDisconnected() {
         super.onListenerDisconnected()
@@ -104,44 +106,27 @@ class WalleyNotificationListenerService : NotificationListenerService() {
 
         val now = System.currentTimeMillis()
 
-        // Deduplikasi berbasis isi notifikasi dalam jendela 10 detik (tidak memblokir permanen)
-        val dupKey = if (parsed != null) {
-            "$packageName|${parsed.type.name}|${parsed.amount}|${parsed.merchant}"
-        } else {
-            "$packageName|$title|$text"
-        }
-        val lastSeen = recentNotifications[dupKey]
-        if (lastSeen != null && (now - lastSeen) < DEDUP_WINDOW_MS) {
-            Log.d("WalleyService", "Mengabaikan notifikasi duplikat dalam 10 detik: $dupKey")
-            return
-        }
-
-        // Deduplikasi lintas sumber (aplikasi m-banking + Gmail) dalam jendela 2 menit untuk nominal & arah yang sama
-        val crossSourceKey = if (parsed != null &&
-            (appRule.category == SourceCategory.EMAIL || appRule.category == SourceCategory.M_BANKING)
-        ) {
-            "BANK_TX|${parsed.type.name}|${parsed.amount.toLong()}"
-        } else {
-            null
-        }
-        if (crossSourceKey != null) {
-            val lastCrossSeen = recentNotifications[crossSourceKey]
-            if (lastCrossSeen != null && (now - lastCrossSeen) < CROSS_SOURCE_DEDUP_WINDOW_MS) {
-                Log.d("WalleyService", "Mengabaikan duplikat lintas sumber m-banking/Gmail: $crossSourceKey")
-                return
-            }
-            recentNotifications[crossSourceKey] = now
-        }
-
-        recentNotifications[dupKey] = now
-        if (recentNotifications.size > 100) {
-            recentNotifications.entries.removeIf { now - it.value > CROSS_SOURCE_DEDUP_WINDOW_MS * 2 }
-        }
-
         // Jika tidak ter-parse: hanya simpan needsReview jika benar-benar terlihat seperti pengeluaran nyata
         // atau email bukti transaksi bank yang cuplikannya terpotong
         if (parsed == null && unparsedGmailHint == null && !looksLikeUnparsedExpense("$title $text")) {
             Log.d("WalleyService", "Mengabaikan notifikasi non-transaksi / acak dari $packageName")
+            return
+        }
+
+        // Notifikasi kembar: dikirim ulang/diperbarui, dobel kirim, atau transfer yang sama dari bank dan Gmail.
+        // Jejaknya disimpan 24 jam sehingga tetap dikenali setelah layanan dimulai ulang (lihat NotificationDedup).
+        val event = NotificationEvent(
+            key = sbn.key ?: "$packageName|${sbn.id}|${sbn.tag}",
+            packageName = packageName,
+            whenTime = notification.`when`,
+            postTime = now,
+            fingerprint = NotificationDedup.fingerprint(packageName, title, text),
+            signature = parsed?.let { "${it.type.name}|${it.amount.toLong()}" },
+            bankSource = parsed != null &&
+                (appRule.category == SourceCategory.EMAIL || appRule.category == SourceCategory.M_BANKING)
+        )
+        if (dedupStore.checkAndRecord(event)) {
+            Log.d("WalleyService", "Mengabaikan notifikasi kembar dari $packageName")
             return
         }
 
@@ -261,8 +246,4 @@ class WalleyNotificationListenerService : NotificationListenerService() {
         return CategoryRepository.getInstance(applicationContext).resolveId(categoryName)
     }
 
-    companion object {
-        private const val DEDUP_WINDOW_MS = 10_000L
-        private const val CROSS_SOURCE_DEDUP_WINDOW_MS = 120_000L
-    }
 }

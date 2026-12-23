@@ -7,6 +7,15 @@ import androidx.compose.ui.platform.LocalContext
 import com.example.walley.util.NotificationPermissionHelper
 
 import androidx.compose.foundation.Canvas
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -47,6 +56,8 @@ import com.example.walley.ui.components.BudgetLimitDialog
 import com.example.walley.util.CategoryBreakdown
 import com.example.walley.ui.components.categoryIconRes
 import com.example.walley.util.CategoryShare
+import com.example.walley.util.SummaryDonutData
+import com.example.walley.ui.components.SlidingSegmentedControl
 import com.example.walley.ui.components.WalleyIcons
 import com.example.walley.ui.screens.budget.formatPercentage
 import com.example.walley.ui.screens.transactions.TransactionsViewModel
@@ -315,12 +326,38 @@ fun SummaryScreen(
                 }
             }
 
-            // Section "Per kategori"
+            // Section rincian bulan ini: donat Pengeluaran / Pemasukan / Selisih
             item {
-                Text("Per kategori", color = MaterialTheme.colorScheme.onSurface, fontSize = 16.sp, fontWeight = FontWeight.Bold)
+                Text("Rincian bulan ini", color = MaterialTheme.colorScheme.onSurface, fontSize = 16.sp, fontWeight = FontWeight.Bold)
             }
 
             item {
+                var donutMode by remember { mutableIntStateOf(0) }
+                val darkChart = isWalleyDark
+                val iconByCategory = categoryList.toMap()
+
+                val incomeShares = remember(filteredTransactions) {
+                    SummaryDonutData.incomeBySource(
+                        filteredTransactions
+                            .filter { it.type == TransactionType.INCOME }
+                            .map { it.merchant to it.amount }
+                    )
+                }
+                val cashflowShares = remember(totalIncome, totalExpense) {
+                    SummaryDonutData.cashflow(totalIncome, totalExpense)
+                }
+                val expenseCount = filteredTransactions.count { it.type == TransactionType.EXPENSE }
+                val incomeCount = filteredTransactions.count { it.type == TransactionType.INCOME }
+
+                // Potongan yang disorot (dari donat atau daftar); null = semua penuh dan tengahnya total.
+                // Kembali ke null saat ganti tampilan atau datanya berubah (misalnya ganti bulan).
+                var selectedIndex by remember(donutMode, categoryShares, incomeShares, cashflowShares) {
+                    mutableStateOf<Int?>(null)
+                }
+                val toggle: (Int?) -> Unit = { index ->
+                    selectedIndex = if (index == null || index == selectedIndex) null else index
+                }
+
                 Card(
                     colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
                     shape = RoundedCornerShape(16.dp),
@@ -329,47 +366,102 @@ fun SummaryScreen(
                         .border(1.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(16.dp))
                 ) {
                     Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                        if (totalExpense == 0.0) {
-                            Text("Belum ada transaksi pengeluaran bulan ini.", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 13.sp)
-                        } else {
-                            // Urut terbesar, persen Largest Remainder (total 100%), porsi kecil "<1%".
-                            val iconByCategory = categoryList.toMap()
-                            // Kategori yang disorot di donat; awalnya kategori terbesar (urutan pertama).
-                            var selectedIndex by remember(categoryShares) { mutableIntStateOf(0) }
-                            val selected = categoryShares.getOrNull(selectedIndex) ?: categoryShares.first()
+                        SlidingSegmentedControl(
+                            options = listOf("Pengeluaran", "Pemasukan", "Selisih"),
+                            selectedIndex = donutMode,
+                            onSelect = { donutMode = it },
+                            itemHeight = 40.dp,
+                            fontSize = 13.sp
+                        )
 
-                            CategoryDonutChart(
-                                shares = categoryShares,
-                                selectedIndex = selectedIndex,
-                                centerTitle = selected.name,
-                                centerAmount = formatRupiah(selected.amount),
-                                centerCaption = "${selected.percentLabel} dari total",
-                                modifier = Modifier
-                                    .align(Alignment.CenterHorizontally)
-                                    .padding(top = 4.dp)
-                            )
-
-                            val largest = categoryShares.first()
-                            Text(
-                                text = "Terbesar: ${largest.name}, ${largest.percentLabel} dari pengeluaran",
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                fontSize = 12.sp,
-                                textAlign = TextAlign.Center,
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(top = 8.dp, bottom = 6.dp)
-                            )
-
-                            categoryShares.forEachIndexed { index, share ->
-                                CategoryProgressRow(
-                                    iconByCategory[share.name] ?: categoryIconRes(share.name, customCategories),
-                                    share.name,
-                                    formatRupiah(share.amount),
-                                    share.percentLabel,
-                                    share.fraction,
-                                    isSelected = index == selectedIndex,
-                                    onClick = { selectedIndex = index }
+                        when (donutMode) {
+                            0 -> if (categoryShares.isEmpty()) {
+                                DonutEmptyText("Belum ada transaksi pengeluaran bulan ini.")
+                            } else {
+                                SummaryDonut(
+                                    segments = categoryShares.map { share ->
+                                        DonutSegment(
+                                            share = share,
+                                            color = categoryColor(share.name, darkChart),
+                                            iconRes = iconByCategory[share.name] ?: categoryIconRes(share.name, customCategories)
+                                        )
+                                    },
+                                    selectedIndex = selectedIndex,
+                                    onSelect = toggle,
+                                    totalTitle = "Total pengeluaran",
+                                    totalAmount = totalExpense,
+                                    totalPrefix = "",
+                                    totalColor = MaterialTheme.colorScheme.onSurface,
+                                    totalCaption = "$expenseCount transaksi",
+                                    animationKey = Triple(donutMode, monthOffset, categoryShares)
                                 )
+                                val largest = categoryShares.first()
+                                DonutEmptyText("Terbesar: ${largest.name}, ${largest.percentLabel} dari pengeluaran")
+                                categoryShares.forEachIndexed { index, share ->
+                                    CategoryProgressRow(
+                                        iconByCategory[share.name] ?: categoryIconRes(share.name, customCategories),
+                                        share.name,
+                                        formatRupiah(share.amount),
+                                        share.percentLabel,
+                                        share.fraction,
+                                        isSelected = index == selectedIndex,
+                                        onClick = { toggle(index) }
+                                    )
+                                }
+                            }
+
+                            1 -> if (incomeShares.isEmpty()) {
+                                DonutEmptyText("Belum ada pemasukan bulan ini.")
+                            } else {
+                                val segments = incomeShares.mapIndexed { index, share ->
+                                    DonutSegment(
+                                        share = share,
+                                        color = incomeSourceColor(index, share.name),
+                                        iconRes = if (share.name == SummaryDonutData.OTHER) R.drawable.ic_more_horizontal else R.drawable.ic_wallet
+                                    )
+                                }
+                                SummaryDonut(
+                                    segments = segments,
+                                    selectedIndex = selectedIndex,
+                                    onSelect = toggle,
+                                    totalTitle = "Total pemasukan",
+                                    totalAmount = totalIncome,
+                                    totalPrefix = "",
+                                    totalColor = IncomeCyan,
+                                    totalCaption = "$incomeCount transaksi",
+                                    animationKey = Triple(donutMode, monthOffset, incomeShares)
+                                )
+                                segments.forEachIndexed { index, seg ->
+                                    DonutLegendRow(seg, isSelected = index == selectedIndex, onClick = { toggle(index) })
+                                }
+                            }
+
+                            else -> if (cashflowShares.isEmpty()) {
+                                DonutEmptyText("Belum ada transaksi bulan ini.")
+                            } else {
+                                val remaining = SummaryDonutData.remainingPercent(totalIncome, totalExpense)
+                                val segments = cashflowShares.map { share ->
+                                    val isIncome = share.name == SummaryDonutData.INCOME
+                                    DonutSegment(
+                                        share = share,
+                                        color = if (isIncome) IncomeCyan else ExpenseRed,
+                                        iconRes = if (isIncome) R.drawable.ic_trending_up else R.drawable.ic_trending_down
+                                    )
+                                }
+                                SummaryDonut(
+                                    segments = segments,
+                                    selectedIndex = selectedIndex,
+                                    onSelect = toggle,
+                                    totalTitle = if (netBalance >= 0) "Sisa uang bulan ini" else "Pengeluaran melebihi pemasukan",
+                                    totalAmount = kotlin.math.abs(netBalance),
+                                    totalPrefix = if (netBalance >= 0) "+" else "-",
+                                    totalColor = if (netBalance >= 0) IncomeCyan else ExpenseRed,
+                                    totalCaption = remaining?.let { "$it% pemasukan tersisa" } ?: "Belum ada pemasukan",
+                                    animationKey = Triple(donutMode, monthOffset, cashflowShares)
+                                )
+                                segments.forEachIndexed { index, seg ->
+                                    DonutLegendRow(seg, isSelected = index == selectedIndex, onClick = { toggle(index) })
+                                }
                             }
                         }
                     }
@@ -676,68 +768,246 @@ private fun categoryBaseColor(name: String): Color = when {
  * Grafik donat dari porsi asli tiap kategori ([CategoryShare.fraction]).
  * Segmen terpilih berwarna penuh, segmen lain dibuat pudar.
  */
+/** Satu potongan donat Ringkasan. */
+private data class DonutSegment(
+    val share: CategoryShare,
+    val color: Color,
+    val iconRes: Int
+)
+
+/** Warna sumber pemasukan: cyan untuk sumber terbesar, lalu warna lain yang tetap mudah dibedakan. */
+private fun incomeSourceColor(index: Int, name: String): Color = when {
+    name == SummaryDonutData.OTHER -> Color(0xFF94A3B8)
+    else -> listOf(IncomeCyan, Color(0xFF14B8A6), Color(0xFF6366F1), Color(0xFF84CC16))[index % 4]
+}
+
+private const val DONUT_DRAW_MS = 750
+/** Sudut (derajat) yang dibutuhkan ikon untuk muncul penuh setelah garis donat melewatinya. */
+private const val ICON_POP_DEGREES = 50f
+
+/**
+ * Donat tebal dengan ujung rata, celah tipis antar potongan, dan ikon di tengah tiap potongan.
+ *
+ * - Saat muncul (ganti tampilan atau bulan) donat digambar memutar searah jarum jam dari atas,
+ *   ikon muncul satu per satu saat garisnya lewat, dan angka di tengah naik dari 0.
+ * - Potongan atau ikonnya bisa ditekan untuk menyorotnya (yang lain memudar pelan); menekan
+ *   potongan yang sama atau bagian tengah kembali ke total.
+ */
 @Composable
-private fun CategoryDonutChart(
-    shares: List<CategoryShare>,
-    selectedIndex: Int,
-    centerTitle: String,
-    centerAmount: String,
-    centerCaption: String,
-    modifier: Modifier = Modifier
+private fun SummaryDonut(
+    segments: List<DonutSegment>,
+    selectedIndex: Int?,
+    onSelect: (Int?) -> Unit,
+    totalTitle: String,
+    totalAmount: Double,
+    totalPrefix: String,
+    totalColor: Color,
+    totalCaption: String,
+    animationKey: Any
 ) {
-    val total = shares.sumOf { it.fraction.toDouble() }.toFloat().takeIf { it > 0f } ?: 1f
-    Box(contentAlignment = Alignment.Center, modifier = modifier.size(168.dp)) {
-        val darkChart = isWalleyDark
-        Canvas(modifier = Modifier.fillMaxSize()) {
-            val strokeWidth = 20.dp.toPx()
-            val inset = strokeWidth / 2
-            val arcSize = Size(size.width - strokeWidth, size.height - strokeWidth)
-            val topLeft = Offset(inset, inset)
-            val gap = if (shares.size > 1) 1.5f else 0f
-            var start = -90f
-            shares.forEachIndexed { index, share ->
-                val sweep = share.fraction / total * 360f
-                val base = categoryColor(share.name, darkChart)
-                drawArc(
-                    color = if (index == selectedIndex) base else base.copy(alpha = 0.3f),
-                    startAngle = start + gap / 2,
-                    sweepAngle = (sweep - gap).coerceAtLeast(0.8f),
-                    useCenter = false,
-                    topLeft = topLeft,
-                    size = arcSize,
-                    style = Stroke(width = strokeWidth)
+    val total = segments.sumOf { it.share.fraction.toDouble() }.toFloat().takeIf { it > 0f } ?: 1f
+    val sweeps = segments.map { it.share.fraction / total * 360f }
+    // Sudut awal tiap potongan, dihitung dari atas (0 = jam 12) searah jarum jam.
+    val starts = sweeps.runningFold(0f) { acc, s -> acc + s }.dropLast(1)
+    val dark = isWalleyDark
+    val badgeColor = if (dark) Color(0xFF26262B) else Color.White
+    val ringBackground = MaterialTheme.colorScheme.surface
+    val currentOnSelect by rememberUpdatedState(onSelect)
+
+    val progress = remember { Animatable(0f) }
+    LaunchedEffect(animationKey) {
+        progress.snapTo(0f)
+        progress.animateTo(1f, tween(DONUT_DRAW_MS, easing = FastOutSlowInEasing))
+    }
+    // Pudar halus per potongan saat ada yang disorot.
+    val alphas = segments.indices.map { index ->
+        animateFloatAsState(
+            targetValue = if (selectedIndex != null && index != selectedIndex) 0.25f else 1f,
+            animationSpec = tween(220),
+            label = "donutAlpha$index"
+        )
+    }
+
+    val chartSize = 232.dp
+    val stroke = 24.dp
+    val badge = 32.dp
+    Box(
+        contentAlignment = Alignment.Center,
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(top = 8.dp, bottom = 4.dp)
+    ) {
+        Box(
+            contentAlignment = Alignment.Center,
+            modifier = Modifier
+                .size(chartSize)
+                .pointerInput(segments) {
+                    detectTapGestures { tap ->
+                        val cx = size.width / 2f
+                        val cy = size.height / 2f
+                        val dx = tap.x - cx
+                        val dy = tap.y - cy
+                        val distance = kotlin.math.sqrt(dx * dx + dy * dy)
+                        val ringRadius = (size.width - badge.toPx()) / 2f
+                        val halfBand = stroke.toPx() / 2f + 10.dp.toPx()
+                        when {
+                            distance < ringRadius - halfBand -> currentOnSelect(null)
+                            distance <= ringRadius + halfBand -> {
+                                // Sudut dari atas searah jarum jam (0..360).
+                                var angle = Math.toDegrees(kotlin.math.atan2(dy, dx).toDouble()).toFloat() + 90f
+                                if (angle < 0f) angle += 360f
+                                val hit = starts.indices.lastOrNull { starts[it] <= angle } ?: 0
+                                currentOnSelect(hit)
+                            }
+                        }
+                    }
+                }
+        ) {
+            Canvas(modifier = Modifier.fillMaxSize()) {
+                val inset = badge.toPx() / 2
+                val arcSize = Size(size.width - inset * 2, size.height - inset * 2)
+                val gap = if (segments.size > 1) 1.2f else 0f
+                val drawn = progress.value * 360f
+                segments.forEachIndexed { index, seg ->
+                    val visible = (drawn - starts[index]).coerceIn(0f, sweeps[index])
+                    val sweep = if (visible >= sweeps[index]) sweeps[index] - gap else visible - gap / 2
+                    if (sweep <= 0f) return@forEachIndexed
+                    drawArc(
+                        color = seg.color.copy(alpha = alphas[index].value),
+                        startAngle = -90f + starts[index] + gap / 2,
+                        sweepAngle = sweep.coerceAtLeast(0.6f),
+                        useCenter = false,
+                        topLeft = Offset(inset, inset),
+                        size = arcSize,
+                        style = Stroke(width = stroke.toPx())
+                    )
+                }
+            }
+
+            // Ikon di tengah tiap potongan (potongan di bawah 4% tidak diberi ikon supaya tidak bertumpuk).
+            val radius = (chartSize - badge) / 2
+            segments.forEachIndexed { index, seg ->
+                if (sweeps[index] / 360f < 0.04f) return@forEachIndexed
+                val midDegrees = starts[index] + sweeps[index] / 2
+                val mid = Math.toRadians((midDegrees - 90f).toDouble())
+                Surface(
+                    onClick = { currentOnSelect(index) },
+                    shape = CircleShape,
+                    color = badgeColor,
+                    border = androidx.compose.foundation.BorderStroke(2.dp, ringBackground),
+                    shadowElevation = if (dark) 0.dp else 3.dp,
+                    modifier = Modifier
+                        .offset(
+                            x = radius * kotlin.math.cos(mid).toFloat(),
+                            y = radius * kotlin.math.sin(mid).toFloat()
+                        )
+                        .size(badge)
+                        .graphicsLayer {
+                            // Ikon membesar dari 0 saat garis donat melewati tengah potongannya.
+                            val pop = ((progress.value * 360f - midDegrees) / ICON_POP_DEGREES).coerceIn(0f, 1f)
+                            val eased = FastOutSlowInEasing.transform(pop)
+                            scaleX = eased
+                            scaleY = eased
+                            alpha = eased
+                        }
+                ) {
+                    Box(contentAlignment = Alignment.Center) {
+                        Icon(
+                            painter = painterResource(seg.iconRes),
+                            contentDescription = seg.share.name,
+                            tint = seg.color.copy(alpha = (alphas[index].value * 1.2f).coerceAtMost(1f)),
+                            modifier = Modifier.size(16.dp)
+                        )
+                    }
+                }
+            }
+
+            val selected = selectedIndex?.let { segments.getOrNull(it) }
+            Column(
+                horizontalAlignment = Alignment.CenterHorizontally,
+                modifier = Modifier.padding(horizontal = 52.dp)
+            ) {
+                Text(
+                    selected?.share?.name ?: totalTitle,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    fontSize = 12.sp,
+                    textAlign = TextAlign.Center,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis
                 )
-                start += sweep
+                Spacer(modifier = Modifier.height(3.dp))
+                // Angka total naik dari 0 bersamaan dengan donat digambar.
+                val shownAmount = selected?.share?.amount ?: (totalAmount * progress.value)
+                Text(
+                    (if (selected == null) totalPrefix else "") + formatRupiah(kotlin.math.round(shownAmount)),
+                    color = selected?.color ?: totalColor,
+                    fontSize = 18.sp,
+                    fontWeight = FontWeight.Bold,
+                    maxLines = 1
+                )
+                Spacer(modifier = Modifier.height(3.dp))
+                Text(
+                    selected?.let { "${it.share.percentLabel} dari total" } ?: totalCaption,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    fontSize = 11.sp,
+                    textAlign = TextAlign.Center,
+                    maxLines = 1
+                )
             }
         }
-        Column(
-            horizontalAlignment = Alignment.CenterHorizontally,
-            modifier = Modifier.padding(horizontal = 24.dp)
-        ) {
-            Text(
-                centerTitle,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                fontSize = 11.sp,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
-            Spacer(modifier = Modifier.height(2.dp))
-            Text(
-                centerAmount,
-                color = MaterialTheme.colorScheme.onSurface,
-                fontSize = 15.sp,
-                fontWeight = FontWeight.Bold,
-                maxLines = 1
-            )
-            Spacer(modifier = Modifier.height(2.dp))
-            Text(
-                centerCaption,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                fontSize = 11.sp,
-                maxLines = 1
-            )
-        }
     }
+}
+
+/** Baris keterangan donat Pemasukan dan Selisih: titik warna, nama, nominal, dan persen. Bisa ditekan. */
+@Composable
+private fun DonutLegendRow(segment: DonutSegment, isSelected: Boolean, onClick: () -> Unit) {
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(10.dp))
+            .background(if (isSelected) MaterialTheme.colorScheme.onSurface.copy(alpha = 0.06f) else Color.Transparent)
+            .clickable(onClick = onClick)
+            .padding(horizontal = 6.dp, vertical = 8.dp)
+    ) {
+        Box(
+            modifier = Modifier
+                .size(10.dp)
+                .background(segment.color, CircleShape)
+        )
+        Spacer(modifier = Modifier.width(10.dp))
+        Text(
+            segment.share.name,
+            color = MaterialTheme.colorScheme.onSurface,
+            fontSize = 14.sp,
+            fontWeight = FontWeight.SemiBold,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.weight(1f)
+        )
+        Text(formatRupiah(segment.share.amount), color = MaterialTheme.colorScheme.onSurface, fontSize = 14.sp, fontWeight = FontWeight.Bold)
+        Spacer(modifier = Modifier.width(8.dp))
+        Text(
+            segment.share.percentLabel,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            fontSize = 12.sp,
+            textAlign = TextAlign.End,
+            modifier = Modifier.width(36.dp)
+        )
+    }
+}
+
+@Composable
+private fun DonutEmptyText(text: String) {
+    Text(
+        text = text,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+        fontSize = 12.sp,
+        textAlign = TextAlign.Center,
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(top = 8.dp, bottom = 6.dp)
+    )
 }
 
 @Composable

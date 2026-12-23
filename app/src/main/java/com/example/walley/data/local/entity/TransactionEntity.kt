@@ -14,5 +14,7 @@ data class TransactionEntity(
     val needsReview: Boolean,
     val sourceAppName: String? = null,
     val rawText: String? = null,
-    val note: String? = null
+    val note: String? = null,
+    /** Waktu terakhir transaksi dibuat atau diubah (millis), dipakai untuk memilih versi terbaru saat sinkron. 0 = data lama. */
+    val updatedAt: Long = 0L
 )

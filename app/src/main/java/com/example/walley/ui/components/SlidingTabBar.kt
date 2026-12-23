@@ -25,6 +25,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
@@ -61,9 +62,8 @@ import kotlin.math.roundToInt
 
 data class SlidingTab(val title: String, @DrawableRes val iconRes: Int)
 
-private val IndicatorWidth = 64.dp
-private val IndicatorHeight = 32.dp
-private val ItemTopPadding = 12.dp
+/** Tinggi isi kapsul tab; kapsul penanda memenuhi satu tab penuh. */
+private val BarHeight = 56.dp
 
 /** Pegas meluncurnya kapsul: sedikit memantul, tidak terlalu lama. */
 private val SlideSpring = spring<Float>(dampingRatio = 0.75f, stiffness = Spring.StiffnessMediumLow)
@@ -126,7 +126,7 @@ fun SlidingTabBar(
     }
 
     val scale = animateFloatAsState(
-        targetValue = if (dragging) 1.15f else 1f,
+        targetValue = if (dragging) 1.06f else 1f,
         animationSpec = spring(dampingRatio = 0.6f, stiffness = Spring.StiffnessMedium),
         label = "tabIndicatorScale"
     )
@@ -146,11 +146,12 @@ fun SlidingTabBar(
     BoxWithConstraints(
         modifier = modifier
             .fillMaxWidth()
-            .height(72.dp)
+            .height(BarHeight)
     ) {
         val tabWidthPx = constraints.maxWidth / count.toFloat()
-        val indicatorWidthPx = with(density) { IndicatorWidth.toPx() }
-        val indicatorTopPx = with(density) { ItemTopPadding.toPx() }
+        val tabWidthDp = with(density) { tabWidthPx.toDp() }
+        // Layar sempit (tab kurang dari 60dp): label sedikit dikecilkan supaya tidak terpotong.
+        val labelSize = if (tabWidthDp < 60.dp) 10.sp else 11.sp
 
         val dragState = rememberDraggableState { deltaPx ->
             dragPosition = (dragPosition + deltaPx / tabWidthPx).coerceIn(0f, lastIndex)
@@ -160,12 +161,10 @@ fun SlidingTabBar(
         Box(
             modifier = Modifier
                 .offset {
-                    IntOffset(
-                        (tabWidthPx * shownPosition() + (tabWidthPx - indicatorWidthPx) / 2f).roundToInt(),
-                        indicatorTopPx.roundToInt()
-                    )
+                    IntOffset((tabWidthPx * shownPosition()).roundToInt(), 0)
                 }
-                .size(IndicatorWidth, IndicatorHeight)
+                .width(tabWidthDp)
+                .fillMaxHeight()
                 .graphicsLayer {
                     scaleX = scale.value
                     scaleY = scale.value
@@ -206,6 +205,7 @@ fun SlidingTabBar(
                     selectedTextColor = selectedTextColor,
                     unselectedColor = unselectedColor,
                     modifier = Modifier.weight(1f),
+                    labelSize = labelSize,
                     onClick = { if (index != selectedIndex) slideTo(index) }
                 )
             }
@@ -222,6 +222,7 @@ private fun TabItem(
     selectedTextColor: Color,
     unselectedColor: Color,
     modifier: Modifier,
+    labelSize: androidx.compose.ui.unit.TextUnit,
     onClick: () -> Unit
 ) {
     val iconColor by animateColorAsState(
@@ -236,7 +237,7 @@ private fun TabItem(
     )
     Column(
         horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.Top,
+        verticalArrangement = Arrangement.Center,
         modifier = modifier
             .fillMaxHeight()
             .semantics { this.selected = selected }
@@ -246,25 +247,21 @@ private fun TabItem(
                 role = Role.Tab,
                 onClick = onClick
             )
-            .padding(top = ItemTopPadding)
     ) {
-        Box(
-            contentAlignment = Alignment.Center,
-            modifier = Modifier.size(IndicatorWidth, IndicatorHeight)
-        ) {
-            Icon(
-                painter = painterResource(tab.iconRes),
-                contentDescription = null,
-                tint = iconColor,
-                modifier = Modifier.size(22.dp)
-            )
-        }
-        Spacer(modifier = Modifier.height(4.dp))
+        Icon(
+            painter = painterResource(tab.iconRes),
+            contentDescription = null,
+            tint = iconColor,
+            modifier = Modifier.size(22.dp)
+        )
+        Spacer(modifier = Modifier.height(3.dp))
         Text(
             text = tab.title,
-            fontSize = 11.sp,
+            fontSize = labelSize,
             fontWeight = if (active) FontWeight.SemiBold else FontWeight.Normal,
-            color = textColor
+            color = textColor,
+            maxLines = 1,
+            softWrap = false,
         )
     }
 }

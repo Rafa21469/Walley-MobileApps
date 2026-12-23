@@ -15,6 +15,9 @@ import com.example.walley.data.local.entity.MerchantMappingEntity
 import com.example.walley.data.local.entity.TransactionEntity
 import com.example.walley.model.StorageMode
 import com.example.walley.model.SyncState
+import com.example.walley.util.RemoteTransaction
+import com.example.walley.util.SyncPlan
+import com.example.walley.util.TransactionSyncMerge
 import com.google.firebase.FirebaseApp
 import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.firestore.DocumentChange
@@ -110,26 +113,19 @@ class CloudSyncRepository private constructor(context: Context) {
             syncBudgetLimits(firestore, uid)
             syncCustomCategories(firestore, uid)
 
-            // 1. Pull remote transactions & merge into local SQLite
-            val remoteTxSnapshot = txCollection.get().await()
-            val remoteTxs = remoteTxSnapshot.documents.mapNotNull { it.toTransactionEntity() }
-            val remoteTxIds = remoteTxs.map { it.id }.toSet()
-
-            if (remoteTxs.isNotEmpty()) {
-                sqliteHelper.upsertTransactionsBatch(remoteTxs)
-            }
-
-            // 2. Push any local-only transactions to Firestore so history from Local mode is preserved
-            //    (skipped if we just switched accounts and cleared local data)
-            val localTxs = sqliteHelper.getAllTransactionsSnapshot()
-            val localOnlyTxs = if (isSwitchingAccount) emptyList() else localTxs.filter { it.id !in remoteTxIds }
-            localOnlyTxs.chunked(FIRESTORE_BATCH_LIMIT).forEach { chunk ->
-                val batch = firestore.batch()
-                chunk.forEach { tx ->
-                    batch.set(txCollection.document(tx.id), tx.toFirestoreMap(), SetOptions.merge())
-                }
-                batch.commit().await()
-            }
+            // 1-2. Gabungkan transaksi cloud dan HP: versi terbaru (updatedAt) yang menang, dan tanda hapus
+            //      di kedua sisi dihormati supaya transaksi yang dihapus tidak muncul lagi. Transaksi yang
+            //      hanya ada di HP (misalnya dari mode lokal) diunggah, kecuali baru saja ganti akun.
+            val remoteTxs = txCollection.get().await().documents.mapNotNull { it.toRemoteTransaction() }
+            val plan = TransactionSyncMerge.plan(
+                local = sqliteHelper.getAllTransactionsSnapshot(),
+                tombstones = sqliteHelper.getTransactionTombstones(),
+                remote = remoteTxs,
+                pushLocalOnly = !isSwitchingAccount
+            )
+            applyPlanLocally(plan)
+            pushPlan(firestore, uid, plan)
+            val localOnlyTxs = plan.pushRemote
 
             // 3. Pull & merge merchant category mappings
             val remoteMappingsSnapshot = mappingCollection.get().await()
@@ -194,31 +190,36 @@ class CloudSyncRepository private constructor(context: Context) {
                 }
                 if (snapshot == null || snapshot.metadata.hasPendingWrites()) return@addSnapshotListener
 
-                val toUpsert = mutableListOf<TransactionEntity>()
-                val toDelete = mutableListOf<String>()
+                val changed = mutableListOf<RemoteTransaction>()
+                // Dokumen yang benar-benar dihapus dari cloud (cara lama sebelum ada tanda hapus).
+                val removed = mutableListOf<String>()
 
                 for (change in snapshot.documentChanges) {
                     when (change.type) {
                         DocumentChange.Type.ADDED, DocumentChange.Type.MODIFIED -> {
-                            change.document.toTransactionEntity()?.let { toUpsert.add(it) }
+                            change.document.toRemoteTransaction()?.let { changed.add(it) }
                         }
                         DocumentChange.Type.REMOVED -> {
-                            toDelete.add(change.document.id)
+                            removed.add(change.document.id)
                         }
                     }
                 }
 
-                if (toUpsert.isNotEmpty() || toDelete.isNotEmpty()) {
+                if (changed.isNotEmpty() || removed.isNotEmpty()) {
                     syncScope.launch {
-                        if (toUpsert.isNotEmpty()) {
-                            sqliteHelper.upsertTransactionsBatch(toUpsert)
-                        }
-                        if (toDelete.isNotEmpty()) {
-                            sqliteHelper.deleteTransactionsBatch(toDelete)
-                        }
-                        val now = System.currentTimeMillis()
-                        prefs.setLastSyncTimestamp(now)
-                        _syncState.value = SyncState.Synced(now)
+                        runCatching {
+                            val plan = TransactionSyncMerge.plan(
+                                local = sqliteHelper.getAllTransactionsSnapshot(),
+                                tombstones = sqliteHelper.getTransactionTombstones(),
+                                remote = changed,
+                                pushLocalOnly = false
+                            )
+                            applyPlanLocally(plan.copy(deleteLocal = plan.deleteLocal + removed))
+                            pushPlan(firestore, uid, plan)
+                            val now = System.currentTimeMillis()
+                            prefs.setLastSyncTimestamp(now)
+                            _syncState.value = SyncState.Synced(now)
+                        }.onFailure { Log.w(TAG, "Gagal menerapkan perubahan realtime: ${it.message}") }
                     }
                 }
             }
@@ -253,7 +254,8 @@ class CloudSyncRepository private constructor(context: Context) {
         }
     }
 
-    fun deleteTransactionAsync(id: String) {
+    /** Memberi tanda hapus di cloud (dokumen tidak dibuang) supaya HP lain ikut menghapus dan tidak mengunggahnya lagi. */
+    fun deleteTransactionAsync(id: String, deletedAt: Long) {
         val uid = currentAuthenticatedUid() ?: return
         val firestore = getFirestoreOrNull() ?: return
         syncScope.launch {
@@ -262,7 +264,7 @@ class CloudSyncRepository private constructor(context: Context) {
                     .document(uid)
                     .collection(COLLECTION_TRANSACTIONS)
                     .document(id)
-                    .delete()
+                    .set(deletedMarker(id, deletedAt), SetOptions.merge())
                     .await()
                 val now = System.currentTimeMillis()
                 prefs.setLastSyncTimestamp(now)
@@ -477,8 +479,40 @@ class CloudSyncRepository private constructor(context: Context) {
         "needsReview" to needsReview,
         "sourceAppName" to sourceAppName,
         "note" to note,
-        "updatedAt" to System.currentTimeMillis()
+        // Pakai waktu ubah transaksi itu sendiri supaya perbandingan versi di HP dan cloud konsisten.
+        "updatedAt" to (if (updatedAt > 0L) updatedAt else System.currentTimeMillis()),
+        "deleted" to false
     )
+
+    private fun deletedMarker(id: String, deletedAt: Long): Map<String, Any?> = mapOf(
+        "id" to id,
+        "deleted" to true,
+        "updatedAt" to deletedAt
+    )
+
+    private fun DocumentSnapshot.toRemoteTransaction(): RemoteTransaction? {
+        val tx = toTransactionEntity() ?: return null
+        return RemoteTransaction(tx, deleted = getBoolean("deleted") ?: false)
+    }
+
+    /** Menerapkan hasil gabung ke SQLite HP. */
+    private fun applyPlanLocally(plan: SyncPlan) {
+        sqliteHelper.upsertTransactionsBatch(plan.upsertLocal)
+        sqliteHelper.deleteTransactionsBatch(plan.deleteLocal)
+        sqliteHelper.removeTransactionTombstones(plan.dropTombstones)
+    }
+
+    /** Mengirim transaksi yang lebih baru di HP dan tanda hapus yang belum sampai ke cloud. */
+    private suspend fun pushPlan(firestore: FirebaseFirestore, uid: String, plan: SyncPlan) {
+        val txCollection = firestore.collection(COLLECTION_USERS).document(uid).collection(COLLECTION_TRANSACTIONS)
+        val writes = plan.pushRemote.map { it.id to it.toFirestoreMap() } +
+            plan.markDeletedRemote.map { (id, at) -> id to deletedMarker(id, at) }
+        writes.chunked(FIRESTORE_BATCH_LIMIT).forEach { chunk ->
+            val batch = firestore.batch()
+            chunk.forEach { (id, data) -> batch.set(txCollection.document(id), data, SetOptions.merge()) }
+            batch.commit().await()
+        }
+    }
 
     private fun DocumentSnapshot.toTransactionEntity(): TransactionEntity? {
         val idVal = getString("id") ?: id
@@ -507,7 +541,8 @@ class CloudSyncRepository private constructor(context: Context) {
             needsReview = needsReviewVal,
             sourceAppName = sourceAppNameVal,
             rawText = null,
-            note = noteVal
+            note = noteVal,
+            updatedAt = getLong("updatedAt") ?: 0L
         )
     }
 

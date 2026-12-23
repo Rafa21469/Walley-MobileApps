@@ -28,18 +28,22 @@ class TransactionRepository(context: Context) {
         helper.ensureLoaded()
     }
 
+    /** Menyimpan transaksi baru atau hasil edit; waktu ubahnya dicatat untuk sinkron. */
     suspend fun insertTransaction(transaction: TransactionEntity) = withContext(Dispatchers.IO) {
-        helper.insertTransaction(transaction)
-        cloudSync.pushTransactionAsync(transaction)
+        val stamped = transaction.copy(updatedAt = System.currentTimeMillis())
+        helper.insertTransaction(stamped)
+        cloudSync.pushTransactionAsync(stamped)
         // Periksa batas anggaran setelah pengeluaran tersimpan (tidak pernah melempar error).
-        if (transaction.type == "EXPENSE") {
+        if (stamped.type == "EXPENSE") {
             budgetAlerts.checkAndNotify()
         }
     }
 
+    /** Menghapus transaksi; di cloud diberi tanda hapus supaya tidak muncul lagi di HP mana pun. */
     suspend fun deleteTransaction(id: String) = withContext(Dispatchers.IO) {
-        helper.deleteTransaction(id)
-        cloudSync.deleteTransactionAsync(id)
+        val deletedAt = System.currentTimeMillis()
+        helper.deleteTransaction(id, deletedAt)
+        cloudSync.deleteTransactionAsync(id, deletedAt)
     }
 
     suspend fun saveCategoryBudget(categoryName: String, limitAmount: Double) = withContext(Dispatchers.IO) {
@@ -72,7 +76,7 @@ class TransactionRepository(context: Context) {
     suspend fun reassignCategory(fromName: String, toId: String, toName: String): Int = withContext(Dispatchers.IO) {
         val moved = helper.getAllTransactionsSnapshot()
             .filter { it.categoryName.equals(fromName, ignoreCase = true) }
-            .map { it.copy(categoryId = toId, categoryName = toName) }
+            .map { it.copy(categoryId = toId, categoryName = toName, updatedAt = System.currentTimeMillis()) }
         if (moved.isNotEmpty()) {
             helper.upsertTransactionsBatch(moved)
             moved.forEach { cloudSync.pushTransactionAsync(it) }

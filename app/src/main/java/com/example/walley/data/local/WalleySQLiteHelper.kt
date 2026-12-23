@@ -58,10 +58,12 @@ class WalleySQLiteHelper private constructor(context: Context) :
                 needsReview INTEGER NOT NULL,
                 sourceAppName TEXT,
                 rawText TEXT,
-                note TEXT
+                note TEXT,
+                updatedAt INTEGER NOT NULL DEFAULT 0
             )
             """.trimIndent()
         )
+        createDeletedTransactionsTable(db)
 
         db.execSQL(
             """
@@ -183,6 +185,22 @@ class WalleySQLiteHelper private constructor(context: Context) :
         if (oldVersion < 5) {
             db.execSQL("DELETE FROM category_budgets WHERE LOWER(TRIM(categoryName)) = 'makan & minum'")
         }
+        if (oldVersion < 6) {
+            // Sinkron: waktu ubah per transaksi dan tanda hapus, supaya transaksi yang dihapus tidak muncul lagi.
+            db.execSQL("ALTER TABLE transactions ADD COLUMN updatedAt INTEGER NOT NULL DEFAULT 0")
+            createDeletedTransactionsTable(db)
+        }
+    }
+
+    private fun createDeletedTransactionsTable(db: SQLiteDatabase) {
+        db.execSQL(
+            """
+            CREATE TABLE IF NOT EXISTS deleted_transactions (
+                id TEXT PRIMARY KEY,
+                deletedAt INTEGER NOT NULL
+            )
+            """.trimIndent()
+        )
     }
 
     // Transactions Operations
@@ -206,7 +224,8 @@ class WalleySQLiteHelper private constructor(context: Context) :
                         needsReview = c.getInt(c.getColumnIndexOrThrow("needsReview")) == 1,
                         sourceAppName = c.getString(c.getColumnIndexOrThrow("sourceAppName")),
                         rawText = c.getString(c.getColumnIndexOrThrow("rawText")),
-                        note = c.getString(c.getColumnIndexOrThrow("note"))
+                        note = c.getString(c.getColumnIndexOrThrow("note")),
+                        updatedAt = c.getLong(c.getColumnIndexOrThrow("updatedAt"))
                     )
                 )
             }
@@ -230,15 +249,47 @@ class WalleySQLiteHelper private constructor(context: Context) :
             put("sourceAppName", tx.sourceAppName)
             put("rawText", tx.rawText)
             put("note", tx.note)
+            put("updatedAt", tx.updatedAt)
         }
         db.insertWithOnConflict("transactions", null, cv, SQLiteDatabase.CONFLICT_REPLACE)
+        // Transaksi yang dibuat ulang dengan id yang sama tidak lagi dianggap terhapus.
+        db.delete("deleted_transactions", "id = ?", arrayOf(tx.id))
         refreshTransactions()
     }
 
-    fun deleteTransaction(id: String) {
+    /** Menghapus transaksi dan menyimpan tanda hapusnya supaya sinkron tidak memunculkannya lagi. */
+    fun deleteTransaction(id: String, deletedAt: Long) {
         val db = writableDatabase
-        db.delete("transactions", "id = ?", arrayOf(id))
+        db.beginTransaction()
+        try {
+            db.delete("transactions", "id = ?", arrayOf(id))
+            val cv = ContentValues().apply {
+                put("id", id)
+                put("deletedAt", deletedAt)
+            }
+            db.insertWithOnConflict("deleted_transactions", null, cv, SQLiteDatabase.CONFLICT_REPLACE)
+            db.setTransactionSuccessful()
+        } finally {
+            db.endTransaction()
+        }
         refreshTransactions()
+    }
+
+    /** Tanda hapus lokal: id transaksi -> waktu hapus. */
+    fun getTransactionTombstones(): Map<String, Long> {
+        val result = mutableMapOf<String, Long>()
+        readableDatabase.rawQuery("SELECT id, deletedAt FROM deleted_transactions", null).use { c ->
+            while (c.moveToNext()) {
+                result[c.getString(0)] = c.getLong(1)
+            }
+        }
+        return result
+    }
+
+    fun removeTransactionTombstones(ids: List<String>) {
+        if (ids.isEmpty()) return
+        val db = writableDatabase
+        ids.forEach { db.delete("deleted_transactions", "id = ?", arrayOf(it)) }
     }
 
     fun getAllTransactionsSnapshot(): List<TransactionEntity> {
@@ -261,7 +312,8 @@ class WalleySQLiteHelper private constructor(context: Context) :
                         needsReview = c.getInt(c.getColumnIndexOrThrow("needsReview")) == 1,
                         sourceAppName = c.getString(c.getColumnIndexOrThrow("sourceAppName")),
                         rawText = c.getString(c.getColumnIndexOrThrow("rawText")),
-                        note = c.getString(c.getColumnIndexOrThrow("note"))
+                        note = c.getString(c.getColumnIndexOrThrow("note")),
+                        updatedAt = c.getLong(c.getColumnIndexOrThrow("updatedAt"))
                     )
                 )
             }
@@ -289,6 +341,7 @@ class WalleySQLiteHelper private constructor(context: Context) :
                     put("sourceAppName", tx.sourceAppName)
                     put("rawText", tx.rawText)
                     put("note", tx.note)
+                    put("updatedAt", tx.updatedAt)
                 }
                 db.insertWithOnConflict("transactions", null, cv, SQLiteDatabase.CONFLICT_REPLACE)
             }
@@ -509,6 +562,7 @@ class WalleySQLiteHelper private constructor(context: Context) :
         db.beginTransaction()
         try {
             db.delete("transactions", null, null)
+            db.delete("deleted_transactions", null, null)
             db.delete("merchant_mappings", null, null)
             db.delete("category_budgets", null, null)
             seedDefaultCategoryBudgets(db)
@@ -522,7 +576,7 @@ class WalleySQLiteHelper private constructor(context: Context) :
 
     companion object {
         private const val DATABASE_NAME = "walley_native.db"
-        private const val DATABASE_VERSION = 5
+        private const val DATABASE_VERSION = 6
 
         @Volatile
         private var INSTANCE: WalleySQLiteHelper? = null

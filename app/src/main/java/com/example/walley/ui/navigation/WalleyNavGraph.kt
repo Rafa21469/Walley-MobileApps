@@ -9,6 +9,7 @@ import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -29,10 +30,15 @@ import androidx.compose.foundation.layout.navigationBarsPadding
 import com.example.walley.ui.components.SlidingTab
 import com.example.walley.ui.components.SlidingTabBar
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -114,15 +120,42 @@ fun WalleyMainApp() {
             containerColor = MaterialTheme.colorScheme.background,
             bottomBar = {
                 if (isBottomBarVisible) {
-                    val navTopLine = MaterialTheme.colorScheme.outlineVariant.copy(alpha = if (isWalleyDark) 0.6f else 1f)
-                    Surface(
-                        color = MaterialTheme.colorScheme.surface,
+                    // Tab bar melayang: kapsul bulat dengan jarak dari tepi layar. Konten berhenti di atasnya
+                    // (tidak menembus ke belakang), jadi tulisan transaksi tidak bertabrakan dengan ikon.
+                    // Di atasnya ada pudar halus, supaya transaksi paling bawah menghilang pelan, tidak terpotong lurus.
+                    val fadeColor = MaterialTheme.colorScheme.background
+                    // HP layar sempit: jarak dan tombol tambah sedikit diperkecil supaya label tab tetap muat.
+                    val compactBar = LocalConfiguration.current.screenWidthDp < 360
+                    Box(
                         modifier = Modifier
                             .fillMaxWidth()
                             .drawBehind {
-                                // Garis tipis hanya di atas, supaya sisi kiri-kanan tidak berbingkai
-                                drawLine(navTopLine, Offset(0f, 0f), Offset(size.width, 0f), strokeWidth = 1.dp.toPx())
+                                val fadePx = 24.dp.toPx()
+                                drawRect(
+                                    brush = Brush.verticalGradient(
+                                        colors = listOf(Color.Transparent, fadeColor),
+                                        startY = -fadePx,
+                                        endY = 0f
+                                    ),
+                                    topLeft = Offset(0f, -fadePx),
+                                    size = Size(size.width, fadePx)
+                                )
                             }
+                            .navigationBarsPadding()
+                            .padding(
+                                start = if (compactBar) 12.dp else 16.dp,
+                                end = if (compactBar) 12.dp else 16.dp,
+                                top = 6.dp,
+                                bottom = 12.dp
+                            )
+                    ) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                    Surface(
+                        color = WalleyCardWhite,
+                        shape = RoundedCornerShape(32.dp),
+                        border = BorderStroke(1.dp, WalleyCardBorder),
+                        shadowElevation = if (isWalleyDark) 0.dp else 6.dp,
+                        modifier = Modifier.weight(1f)
                     ) {
                         SlidingTabBar(
                             tabs = bottomNavScreens.map { SlidingTab(it.title ?: "", it.iconRes ?: R.drawable.ic_receipt) },
@@ -137,11 +170,35 @@ fun WalleyMainApp() {
                                 }
                             },
                             indicatorColor = if (isWalleyDark) Color.White.copy(alpha = 0.12f) else WalleyDarkNavy,
-                            selectedIconColor = if (isWalleyDark) Color.White else WalleyCyan,
-                            selectedTextColor = MaterialTheme.colorScheme.onSurface,
+                            selectedIconColor = WalleyCyan,
+                            selectedTextColor = if (isWalleyDark) MaterialTheme.colorScheme.onSurface else Color.White,
                             unselectedColor = MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.navigationBarsPadding()
+                            modifier = Modifier.padding(5.dp)
                         )
+                    }
+                    Spacer(modifier = Modifier.width(if (compactBar) 8.dp else 10.dp))
+                    // Tombol tambah transaksi: bulatan terpisah di samping kapsul, jadi tidak pernah
+                    // menutupi nominal di daftar. Tampil di semua tab supaya lebar kapsul tidak berubah
+                    // saat pindah tab (kapsul penanda tetap meluncur mulus).
+                    Surface(
+                        onClick = { navController.navigate(Screen.AddTransaction.route) },
+                        shape = CircleShape,
+                        color = FabFill,
+                        shadowElevation = if (isWalleyDark) 0.dp else 6.dp,
+                        modifier = Modifier
+                            .size(if (compactBar) 56.dp else 64.dp)
+                            .semantics { contentDescription = "Tambah Transaksi" }
+                    ) {
+                        Box(contentAlignment = Alignment.Center) {
+                            Icon(
+                                painter = painterResource(R.drawable.ic_plus),
+                                contentDescription = null,
+                                tint = InkFixed,
+                                modifier = Modifier.size(26.dp)
+                            )
+                        }
+                    }
+                    }
                     }
                 }
             }
@@ -150,6 +207,9 @@ fun WalleyMainApp() {
                 navController = navController,
                 startDestination = startDestination,
                 modifier = Modifier.padding(innerPadding)
+                    // Jarak status bar (atas) dan tombol navigasi HP (bawah) sudah diberikan di sini; tandai
+                    // terpakai supaya Scaffold di tiap halaman tidak menambahkannya lagi (ruang kosong ganda).
+                    .consumeWindowInsets(innerPadding)
             ) {
                 composable(
                     route = Screen.Transactions.route,

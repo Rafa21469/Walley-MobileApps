@@ -5,6 +5,10 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
@@ -29,6 +33,7 @@ import com.example.walley.ui.components.ActiveFilterChips
 import com.example.walley.ui.components.NotificationPermissionDialog
 import com.example.walley.ui.components.TransactionFilterSheet
 import com.example.walley.ui.components.customCategoryIconRes
+import com.example.walley.ui.components.categoryIconRes
 import com.example.walley.model.CustomCategory
 import com.example.walley.model.CustomCategoryRules
 import com.example.walley.ui.components.TransactionSearchBar
@@ -45,6 +50,7 @@ fun formatRupiah(amount: Double): String {
     return formatter.format(amount).replace(",00", "").replace("Rp", "Rp ")
 }
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun TransactionsScreen(
     viewModel: TransactionsViewModel = viewModel(),
@@ -70,6 +76,12 @@ fun TransactionsScreen(
     val savedCategoryBudgets by viewModel.categoryBudgetsState.collectAsState()
 
     var monthOffset by remember { mutableIntStateOf(0) }
+
+    val listState = rememberLazyListState()
+
+    // Ganti bulan: daftar kembali ke paling atas.
+
+    LaunchedEffect(monthOffset) { listState.scrollToItem(0) }
     val selectedMonthCal = remember(monthOffset) {
         Calendar.getInstance().apply { add(Calendar.MONTH, monthOffset) }
     }
@@ -128,22 +140,6 @@ fun TransactionsScreen(
 
     Scaffold(
         containerColor = MaterialTheme.colorScheme.background,
-        floatingActionButton = {
-            FloatingActionButton(
-                onClick = onNavigateToAddTransaction,
-                containerColor = FabFill,
-                contentColor = Color.Black,
-                shape = CircleShape,
-                modifier = Modifier.size(56.dp)
-            ) {
-                Icon(
-                    painter = painterResource(R.drawable.ic_plus),
-                    contentDescription = "Tambah Transaksi",
-                    tint = InkFixed,
-                    modifier = Modifier.size(26.dp)
-                )
-            }
-        }
     ) { paddingValues ->
         Column(
             modifier = Modifier
@@ -342,12 +338,12 @@ fun TransactionsScreen(
             }
             Spacer(modifier = Modifier.height(12.dp))
 
-            // Grouped Transaction List
+            // Daftar transaksi: satu daftar menyambung, dikelompokkan per hari.
+            // Judul hari menempel di atas saat di-scroll; antar transaksi dipisah garis tipis.
             LazyColumn(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .padding(horizontal = 16.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp)
+                state = listState,
+                modifier = Modifier.fillMaxSize(),
+                contentPadding = PaddingValues(bottom = 96.dp)
             ) {
                 if (groupedTransactions.isEmpty()) {
                     item {
@@ -356,6 +352,7 @@ fun TransactionsScreen(
                             shape = RoundedCornerShape(16.dp),
                             modifier = Modifier
                                 .fillMaxWidth()
+                                .padding(horizontal = 16.dp)
                                 .border(1.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(16.dp))
                         ) {
                             Column(
@@ -403,69 +400,72 @@ fun TransactionsScreen(
                     }
                 }
 
-                groupedTransactions.forEach { (dayGroup, txList) ->
-                    item {
-                        val daySubtotal = txList.sumOf {
-                            if (it.type == TransactionType.INCOME) it.amount else -it.amount
-                        }
-                        val subtotalText = when {
-                            daySubtotal > 0 -> "+${formatRupiah(daySubtotal)}"
-                            daySubtotal < 0 -> "-${formatRupiah(-daySubtotal)}"
-                            else -> formatRupiah(0.0)
-                        }
-
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(vertical = 4.dp),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Text(
-                                text = dayGroup,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                fontSize = 13.sp,
-                                fontWeight = FontWeight.SemiBold
-                            )
-                            Text(
-                                text = subtotalText,
-                                color = if (daySubtotal > 0) IncomeCyan else MaterialTheme.colorScheme.onSurfaceVariant,
-                                fontSize = 13.sp,
-                                fontWeight = if (daySubtotal > 0) FontWeight.SemiBold else FontWeight.Normal
+                groupedTransactions.entries.forEachIndexed { groupIndex, (dayGroup, txList) ->
+                    stickyHeader(key = "header-$dayGroup") {
+                        DayHeader(
+                            dayGroup = dayGroup,
+                            transactions = txList,
+                            showTopLine = groupIndex > 0
+                        )
+                    }
+                    itemsIndexed(txList, key = { _, tx -> tx.id }) { index, tx ->
+                        TransactionItemRow(
+                            transaction = tx,
+                            customCategories = customCategories,
+                            onClick = { onNavigateToReviewTransaction(tx.id) }
+                        )
+                        if (index < txList.size - 1) {
+                            HorizontalDivider(
+                                color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f),
+                                thickness = 1.dp,
+                                modifier = Modifier.padding(start = 70.dp, end = 16.dp)
                             )
                         }
                     }
-
-                    item {
-                        Card(
-                            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-                            shape = RoundedCornerShape(16.dp),
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .border(1.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(16.dp))
-                        ) {
-                            Column(modifier = Modifier.fillMaxWidth()) {
-                                txList.forEachIndexed { index, tx ->
-                                    TransactionItemRow(
-                                        transaction = tx,
-                                        customCategories = customCategories,
-                                        onClick = {
-                                            onNavigateToReviewTransaction(tx.id)
-                                        }
-                                    )
-                                    if (index < txList.size - 1) {
-                                        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant, thickness = 1.dp)
-                                    }
-                                }
-                            }
-                        }
-                    }
-                }
-
-                item {
-                    Spacer(modifier = Modifier.height(80.dp))
                 }
             }
+        }
+    }
+}
+
+/** Judul hari ("Hari ini", "Kemarin", "Rab, 16 Des 2026") beserta total bersih hari itu. */
+@Composable
+private fun DayHeader(dayGroup: String, transactions: List<Transaction>, showTopLine: Boolean) {
+    val daySubtotal = transactions.sumOf {
+        if (it.type == TransactionType.INCOME) it.amount else -it.amount
+    }
+    val subtotalText = when {
+        daySubtotal > 0 -> "+${formatRupiah(daySubtotal)}"
+        daySubtotal < 0 -> "-${formatRupiah(-daySubtotal)}"
+        else -> formatRupiah(0.0)
+    }
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .background(MaterialTheme.colorScheme.background)
+    ) {
+        if (showTopLine) {
+            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant, thickness = 1.dp)
+        }
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(start = 16.dp, end = 16.dp, top = 14.dp, bottom = 6.dp),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text(
+                text = dayGroup,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                fontSize = 13.sp,
+                fontWeight = FontWeight.SemiBold
+            )
+            Text(
+                text = subtotalText,
+                color = if (daySubtotal > 0) IncomeCyan else MaterialTheme.colorScheme.onSurfaceVariant,
+                fontSize = 13.sp,
+                fontWeight = if (daySubtotal > 0) FontWeight.SemiBold else FontWeight.Normal
+            )
         }
     }
 }
@@ -480,7 +480,7 @@ fun TransactionItemRow(
         modifier = Modifier
             .fillMaxWidth()
             .clickable(onClick = onClick)
-            .padding(14.dp),
+            .padding(horizontal = 16.dp, vertical = 12.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.SpaceBetween
     ) {
@@ -488,41 +488,32 @@ fun TransactionItemRow(
             verticalAlignment = Alignment.CenterVertically,
             modifier = Modifier.weight(1f)
         ) {
-            // Icon Container
-            Surface(
-                shape = RoundedCornerShape(12.dp),
-                color = IconTileCyan,
-                modifier = Modifier.size(40.dp)
+            // Ikon kategori (sama dengan ikon di pemilih kategori)
+            Box(
+                contentAlignment = Alignment.Center,
+                modifier = Modifier
+                    .size(40.dp)
+                    .clip(RoundedCornerShape(12.dp))
+                    .background(IconTileCyan)
             ) {
-                Box(contentAlignment = Alignment.Center) {
-                    val customCategory = customCategories.firstOrNull { it.name.equals(transaction.categoryName, ignoreCase = true) }
-                    if (customCategory != null) {
-                        Icon(
-                            painter = painterResource(customCategoryIconRes(customCategory.iconKey)),
-                            contentDescription = null,
-                            tint = IconTileTint,
-                            modifier = Modifier.size(20.dp)
-                        )
-                    } else {
-                        val iconVector = when {
-                            transaction.merchant.contains("QRIS", ignoreCase = true) -> WalleyIcons.QrCode
-                            transaction.categoryName.contains("Makan", ignoreCase = true) -> WalleyIcons.Food
-                            transaction.categoryName.contains("Transport", ignoreCase = true) -> WalleyIcons.Transport
-                            else -> WalleyIcons.Shopping
-                        }
-                        Icon(iconVector, contentDescription = null, tint = WalleyCyan, modifier = Modifier.size(20.dp))
-                    }
-                }
+                Icon(
+                    painter = painterResource(categoryIconRes(transaction.categoryName, customCategories)),
+                    contentDescription = null,
+                    tint = IconTileTint,
+                    modifier = Modifier.size(20.dp)
+                )
             }
 
-            Spacer(modifier = Modifier.width(12.dp))
+            Spacer(modifier = Modifier.width(14.dp))
 
-            Column {
+            Column(modifier = Modifier.weight(1f)) {
                 Text(
                     text = transaction.merchant,
                     color = MaterialTheme.colorScheme.onSurface,
                     fontSize = 15.sp,
-                    fontWeight = FontWeight.Bold
+                    fontWeight = FontWeight.SemiBold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
                 )
                 Spacer(modifier = Modifier.height(2.dp))
                 Row(verticalAlignment = Alignment.CenterVertically) {
@@ -536,8 +527,9 @@ fun TransactionItemRow(
                         Text("Perlu ditinjau", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 12.sp)
                     } else {
                         Text(transaction.categoryName, color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 12.sp)
-                        Spacer(modifier = Modifier.width(8.dp))
+                        // Label hanya untuk transaksi otomatis; transaksi manual tidak diberi label.
                         if (transaction.isAutoParsed) {
+                            Spacer(modifier = Modifier.width(8.dp))
                             Box(
                                 modifier = Modifier
                                     .background(BadgeAutoBg, RoundedCornerShape(6.dp))
@@ -545,19 +537,13 @@ fun TransactionItemRow(
                             ) {
                                 Text("otomatis", color = BadgeAutoText, fontSize = 10.sp, fontWeight = FontWeight.Bold)
                             }
-                        } else {
-                            Box(
-                                modifier = Modifier
-                                    .background(MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(6.dp))
-                                    .padding(horizontal = 6.dp, vertical = 2.dp)
-                            ) {
-                                Text("manual", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 10.sp, fontWeight = FontWeight.Medium)
-                            }
                         }
                     }
                 }
             }
         }
+
+        Spacer(modifier = Modifier.width(12.dp))
 
         Column(horizontalAlignment = Alignment.End) {
             val amountColor = if (transaction.type == TransactionType.INCOME) IncomeCyan else MaterialTheme.colorScheme.onSurface

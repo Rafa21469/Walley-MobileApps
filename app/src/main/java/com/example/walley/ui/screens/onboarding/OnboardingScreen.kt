@@ -591,8 +591,8 @@ private fun NotificationIntroStep(
                 text = "Hanya aplikasi pilihanmu yang dibaca"
             )
             FeatureBulletRow(
-                iconResId = R.drawable.ic_message_off,
-                text = "Teks notifikasi tidak disimpan"
+                iconResId = R.drawable.ic_shield_check,
+                text = "Teks notifikasi hanya disimpan di HP-mu"
             )
             FeatureBulletRow(
                 iconResId = if (isGoogleConnected) R.drawable.ic_cloud_sync else R.drawable.ic_smartphone,

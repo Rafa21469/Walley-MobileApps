@@ -25,8 +25,11 @@ sealed class ExportPeriod {
     object All : ExportPeriod()
 }
 
-/** Total satu kategori pengeluaran beserta porsinya dari total pengeluaran (0..1). */
-data class ExportCategoryTotal(val name: String, val amount: Double, val share: Double)
+/**
+ * Total satu kategori pengeluaran beserta porsinya dari total pengeluaran (0..1).
+ * [percentLabel] dihitung dengan cara yang sama seperti Ringkasan di aplikasi supaya angkanya cocok.
+ */
+data class ExportCategoryTotal(val name: String, val amount: Double, val share: Double, val percentLabel: String = "")
 
 /** Ringkasan angka untuk laporan PDF. */
 data class ExportSummary(
@@ -110,13 +113,14 @@ object TransactionExport {
         val expenses = rows.filter { !it.isIncome }
         val totalExpense = expenses.sumOf { it.amount }
         val totalIncome = rows.filter { it.isIncome }.sumOf { it.amount }
-        val categories = expenses
+        val sorted = expenses
             .groupBy { it.categoryName.ifBlank { "Lainnya" } }
-            .map { (name, list) ->
-                val amount = list.sumOf { it.amount }
-                ExportCategoryTotal(name, amount, if (totalExpense > 0.0) amount / totalExpense else 0.0)
-            }
-            .sortedByDescending { it.amount }
+            .map { (name, list) -> name to list.sumOf { it.amount } }
+            .sortedByDescending { it.second }
+        val labels = CategoryBreakdown.fromSorted(sorted).associate { it.name to it.percentLabel }
+        val categories = sorted.map { (name, amount) ->
+            ExportCategoryTotal(name, amount, if (totalExpense > 0.0) amount / totalExpense else 0.0, labels[name] ?: "0%")
+        }
         return ExportSummary(totalExpense, totalIncome, rows.size, categories)
     }
 

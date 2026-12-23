@@ -110,4 +110,23 @@ class TransactionExportTest {
         assertEquals("Desember 2026", TransactionExport.periodLabel(ExportPeriod.Month(2026, 11)))
         assertEquals("2026-12", TransactionExport.monthKey(ExportPeriod.Month(2026, 11)))
     }
+
+    @Test
+    fun summarize_percentLabels_matchAppRounding() {
+        // Data Desember di emulator: aplikasi menampilkan Hiburan 43% dan Transport 8%.
+        val d = millis(2026, 11, 5)
+        val rows = listOf(
+            row(d, 350000.0, category = "Hiburan"),
+            row(d, 205000.0, category = "Belanja"),
+            row(d, 100000.0, category = "Makan & Minum"),
+            row(d, 100000.0, category = "Lainnya"),
+            row(d, 60000.0, category = "Transport")
+        )
+        val s = TransactionExport.summarize(rows)
+        val labels = s.categories.associate { it.name to it.percentLabel }
+        val app = CategoryBreakdown.fromSorted(s.categories.map { it.name to it.amount }).associate { it.name to it.percentLabel }
+        assertEquals(app, labels)
+        assertEquals("43%", labels["Hiburan"])
+        assertEquals("8%", labels["Transport"])
+    }
 }

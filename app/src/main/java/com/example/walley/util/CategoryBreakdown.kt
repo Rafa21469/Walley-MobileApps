@@ -48,11 +48,20 @@ object CategoryBreakdown {
             compareByDescending<Map.Entry<String, Double>> { it.value }
                 .thenBy { displayCategories.indexOf(it.key) }
         )
-        val total = sorted.sumOf { it.value }
+        return fromSorted(sorted.map { it.key to it.value })
+    }
+
+    /**
+     * Menghitung porsi dan persen bulat dari nominal yang sudah diurutkan (terbesar dulu).
+     * Dipakai juga oleh donat Pemasukan dan Selisih di Ringkasan.
+     */
+    fun fromSorted(sorted: List<Pair<String, Double>>): List<CategoryShare> {
+        if (sorted.isEmpty()) return emptyList()
+        val total = sorted.sumOf { it.second }
 
         // 3. Largest Remainder: bulatkan ke bawah, lalu sisa poin diberikan ke pecahan terbesar
         //    sehingga jumlahnya tepat 100. Porsi < 1% berlabel "<1%" dan tidak ikut menerima sisa.
-        val raw = sorted.map { it.value / total * 100.0 }
+        val raw = sorted.map { it.second / total * 100.0 }
         val tiny = raw.map { it < 1.0 }
         val percents = raw.mapIndexed { i, r -> if (tiny[i]) 0 else floor(r).toInt() }.toMutableList()
         var leftover = 100 - percents.sum()
@@ -68,9 +77,9 @@ object CategoryBreakdown {
 
         return sorted.mapIndexed { i, entry ->
             CategoryShare(
-                name = entry.key,
-                amount = entry.value,
-                fraction = (entry.value / total).toFloat(),
+                name = entry.first,
+                amount = entry.second,
+                fraction = (entry.second / total).toFloat(),
                 percent = percents[i],
                 percentLabel = if (tiny[i]) "<1%" else "${percents[i]}%"
             )

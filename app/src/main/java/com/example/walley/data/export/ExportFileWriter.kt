@@ -199,7 +199,7 @@ private class PdfReport(
                 3f, 3f, fill(cyan)
             )
             canvas.drawText(rupiah(cat.amount), contentRight - 40f, y + 10f, paint(10f, ink, bold = true, align = Paint.Align.RIGHT))
-            canvas.drawText("${(cat.share * 100).toInt()}%", contentRight, y + 10f, paint(9f, muted, align = Paint.Align.RIGHT))
+            canvas.drawText(cat.percentLabel, contentRight, y + 10f, paint(9f, muted, align = Paint.Align.RIGHT))
             y += 22f
         }
         y += 16f
