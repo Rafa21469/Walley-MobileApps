@@ -23,8 +23,8 @@ import androidx.compose.ui.unit.sp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.viewmodel.compose.viewModel
 import com.example.walley.R
-import com.example.walley.data.repository.AppSourceRepository
 import com.example.walley.model.AppSource
 import com.example.walley.model.SourceCategory
 import com.example.walley.model.StorageMode
@@ -33,7 +33,6 @@ import com.example.walley.ui.auth.AuthUiState
 import com.example.walley.ui.components.WalleyIcons
 import com.example.walley.ui.theme.*
 import com.example.walley.util.NotificationPermissionHelper
-import kotlinx.coroutines.launch
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -46,12 +45,11 @@ fun AppSourcesScreen(
     onSyncNow: () -> Unit = {},
     onSignOut: () -> Unit = {},
     onClearAuthError: () -> Unit = {},
-    onBack: () -> Unit
+    onBack: () -> Unit,
+    viewModel: AppSourcesViewModel = viewModel()
 ) {
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
-    val repository = remember(context) { AppSourceRepository(context) }
-    val scope = rememberCoroutineScope()
 
     var hasNotificationAccess by remember {
         mutableStateOf(NotificationPermissionHelper.isNotificationAccessGranted(context))
@@ -76,29 +74,7 @@ fun AppSourcesScreen(
         }
     }
 
-    LaunchedEffect(repository) {
-        repository.ensureLoaded()
-    }
-
-    val entities by repository.allAppSources.collectAsState()
-    val sources = remember(entities) {
-        entities.map { entity ->
-            val category = when (entity.category) {
-                "EMAIL" -> SourceCategory.EMAIL
-                "E_WALLET" -> SourceCategory.E_WALLET
-                else -> SourceCategory.M_BANKING
-            }
-            AppSource(
-                packageName = entity.packageName,
-                appName = entity.appName,
-                category = category,
-                isEnabled = entity.isEnabled,
-                lastReadNotificationTime = entity.lastReadNotificationTime?.let { ts ->
-                    SimpleDateFormat("dd MMM, HH.mm", Locale("id", "ID")).format(Date(ts))
-                }
-            )
-        }
-    }
+    val sources by viewModel.sources.collectAsState()
 
     val emailSources = sources.filter { it.category == SourceCategory.EMAIL }
     val eWallets = sources.filter { it.category == SourceCategory.E_WALLET }
@@ -218,11 +194,7 @@ fun AppSourcesScreen(
                                     subtitleOverride = if (app.isEnabled && app.lastReadNotificationTime == null) {
                                         "Transfer masuk & keluar bank resmi via Gmail"
                                     } else null,
-                                    onToggle = { isEnabled ->
-                                        scope.launch {
-                                            repository.updateSourceStatus(app.packageName, isEnabled)
-                                        }
-                                    }
+                                    onToggle = { isEnabled -> viewModel.setSourceEnabled(app.packageName, isEnabled) }
                                 )
                                 if (index < emailSources.size - 1) {
                                     HorizontalDivider(color = WalleyCardBorder, thickness = 1.dp)
@@ -257,11 +229,7 @@ fun AppSourcesScreen(
                         eWallets.forEachIndexed { index, app ->
                             AppSourceItemRow(
                                 appSource = app,
-                                onToggle = { isEnabled ->
-                                    scope.launch {
-                                        repository.updateSourceStatus(app.packageName, isEnabled)
-                                    }
-                                }
+                                onToggle = { isEnabled -> viewModel.setSourceEnabled(app.packageName, isEnabled) }
                             )
                             if (index < eWallets.size - 1) {
                                 HorizontalDivider(color = WalleyCardBorder, thickness = 1.dp)
@@ -286,11 +254,7 @@ fun AppSourcesScreen(
                         mBankings.forEachIndexed { index, app ->
                             AppSourceItemRow(
                                 appSource = app,
-                                onToggle = { isEnabled ->
-                                    scope.launch {
-                                        repository.updateSourceStatus(app.packageName, isEnabled)
-                                    }
-                                }
+                                onToggle = { isEnabled -> viewModel.setSourceEnabled(app.packageName, isEnabled) }
                             )
                             if (index < mBankings.size - 1) {
                                 HorizontalDivider(color = WalleyCardBorder, thickness = 1.dp)
