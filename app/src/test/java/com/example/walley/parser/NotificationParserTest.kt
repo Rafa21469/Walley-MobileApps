@@ -217,6 +217,37 @@ class NotificationParserTest {
         assertEquals(TransactionType.EXPENSE, exp.type)
         assertEquals("KOPI KENANGAN", exp.merchant)
         assertEquals("Makan & Minum", exp.suggestedCategoryName)
+
+        // Format push notification asli Livin' by Mandiri (didebit / dikredit)
+        val livinDebit = NotificationParserEngine.parseNotification(
+            "id.bmri.livin",
+            "Ini Dia Transaksi Terbaru Anda",
+            "Dana Rp 20.000,00 didebit dari rek. ****1234. Login ke Livin' by Mandiri untuk cek Mutasi Transaksi."
+        )
+        assertNotNull(livinDebit)
+        assertEquals(20000.0, livinDebit!!.amount, 0.01)
+        assertEquals(TransactionType.EXPENSE, livinDebit.type)
+        assertEquals("Transaksi Livin' by Mandiri", livinDebit.merchant)
+
+        val livinCredit = NotificationParserEngine.parseNotification(
+            "id.bmri.livin",
+            "Ini Dia Transaksi Terbaru Anda",
+            "Dana Rp 10.000,00 masuk ke rek. ****1234. Login ke Livin' by Mandiri untuk cek Mutasi Transaksi."
+        )
+        assertNotNull(livinCredit)
+        assertEquals(10000.0, livinCredit!!.amount, 0.01)
+        assertEquals(TransactionType.INCOME, livinCredit.type)
+        assertEquals("Transfer Masuk Livin' by Mandiri", livinCredit.merchant)
+
+        val livinCredited = NotificationParserEngine.parseNotification(
+            "id.bmri.livin",
+            "Ini Dia Transaksi Terbaru Anda",
+            "Dana Rp 10.000,00 dikreditkan ke rek. ****1234. Login ke Livin' by Mandiri untuk cek Mutasi Transaksi."
+        )
+        assertNotNull(livinCredited)
+        assertEquals(10000.0, livinCredited!!.amount, 0.01)
+        assertEquals(TransactionType.INCOME, livinCredited.type)
+        assertEquals("Transfer Masuk Livin' by Mandiri", livinCredited.merchant)
     }
 
     // ===== BNI Mobile & wondr by BNI =====

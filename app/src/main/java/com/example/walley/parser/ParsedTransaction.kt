@@ -55,6 +55,7 @@ internal fun stripBalanceAndTrailingInfo(text: String): String {
         .replace(Regex("(?:sisa\\s+saldo|saldo\\s+(?:akhir|sekarang|tersisa|saat\\s+ini|kamu|anda|gopay|dana|ovo|shopeepay)?\\s*:?)\\s*(?:rp\\.?\\s*|idr\\s*)?[0-9.,]+.*$", RegexOption.IGNORE_CASE), "")
         .replace(Regex("(?:dengan\\s+)?biaya\\s+(?:admin|transaksi|transfer)\\s*:?\\s*(?:rp\\.?\\s*|idr\\s*)?[0-9.,]+.*$", RegexOption.IGNORE_CASE), "")
         .replace(Regex("\\b(?:ref|no\\.?\\s*ref|id\\s+transaksi)\\b(?:\\s*:\\s*|\\s+)[a-z0-9-]+.*$", RegexOption.IGNORE_CASE), "")
+        .replace(Regex("\\b(?:login|masuk)\\s+ke\\s+[^\\n.]*(?:untuk\\s+cek|untuk\\s+melihat).*$", RegexOption.IGNORE_CASE), "")
         .replace(Regex("\\b(?:cek\\s+(?:riwayat|mutasi|dompet|detail|aplikasi)|lihat\\s+detail).*$", RegexOption.IGNORE_CASE), "")
         .trim()
 }

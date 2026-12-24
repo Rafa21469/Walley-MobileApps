@@ -105,13 +105,18 @@ class IndonesianBankParser(
         // Hapus frasa "terima kasih" agar tidak salah memicu kata kunci "terima"
         val lowerNoThanks = lower.replace("terima kasih", "")
 
-        // Sinyal sangat spesifik untuk m-banking (mutasi CR/DB, terdebit/bertambah)
-        if (Regex("\\b(mutasi\\s+cr|kredit|credit)\\b").containsMatchIn(lowerNoThanks) ||
+        // Sinyal sangat spesifik untuk m-banking (mutasi CR/DB, terdebit/didebit, dikredit/bertambah)
+        if (Regex("\\b(mutasi\\s+cr|kredit|dikredit(?:kan)?|pengkreditan|credit|credited)\\b").containsMatchIn(lowerNoThanks) ||
             lowerNoThanks.contains("mutasi masuk") ||
             lowerNoThanks.contains("uang masuk") ||
             lowerNoThanks.contains("dana masuk") ||
             lowerNoThanks.contains("saldo masuk") ||
             lowerNoThanks.contains("transfer masuk") ||
+            lowerNoThanks.contains("masuk ke rek") ||
+            lowerNoThanks.contains("masuk ke saldo") ||
+            lowerNoThanks.contains("masuk ke tabungan") ||
+            lowerNoThanks.contains("masuk ke dompet") ||
+            lowerNoThanks.contains("masuk ke kantong") ||
             lowerNoThanks.contains("bertambah") ||
             lowerNoThanks.contains("menerima") ||
             Regex("\\bterima\\b").containsMatchIn(lowerNoThanks) ||
@@ -140,7 +145,7 @@ class IndonesianBankParser(
         }
 
         // Sinyal pengeluaran
-        if (Regex("\\b(mutasi\\s+db|debit|terdebit)\\b").containsMatchIn(lower) ||
+        if (Regex("\\b(mutasi\\s+db|debit|terdebit|didebit(?:kan)?|pendebitan|debited)\\b").containsMatchIn(lower) ||
             lower.contains("pembayaran") ||
             lower.contains("membayar") ||
             lower.contains("bayar") ||
@@ -263,7 +268,13 @@ class IndonesianBankParser(
         val keMatcher = kePattern.matcher(cleanedText)
         if (keMatcher.find()) {
             val candidate = cleanPartyName(keMatcher.group(1), "")
-            if (candidate.isNotBlank() && !candidate.lowercase().startsWith("nomor ")) {
+            val candLower = candidate.lowercase()
+            val isOwnAccountRef = candLower.startsWith("nomor ") ||
+                candLower.startsWith("rek ") ||
+                candLower.startsWith("rek.") ||
+                candLower.startsWith("rekening") ||
+                Regex("^[0-9xX*\\-\\s]+$").matches(candidate)
+            if (candidate.isNotBlank() && !isOwnAccountRef) {
                 val isTransfer = (lower.contains("transfer") || lower.contains("mengirim") || lower.contains("kirim")) &&
                     !lower.contains("qris") && !lower.contains("pembayaran") && !lower.contains("bayar")
                 return if (isTransfer && !candidate.lowercase().startsWith("transfer")) {
