@@ -7,6 +7,7 @@ import androidx.compose.ui.platform.LocalContext
 import com.example.walley.util.NotificationPermissionHelper
 
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.Image
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.animateFloatAsState
@@ -56,6 +57,9 @@ import com.example.walley.ui.components.BudgetLimitDialog
 import com.example.walley.util.CategoryBreakdown
 import com.example.walley.ui.components.categoryIconRes
 import com.example.walley.util.CategoryShare
+import com.example.walley.util.SourceBreakdown
+import com.example.walley.util.SourceChannel
+import com.example.walley.util.SourceShare
 import com.example.walley.util.SummaryDonutData
 import com.example.walley.ui.components.SlidingSegmentedControl
 import com.example.walley.ui.components.WalleyIcons
@@ -86,7 +90,7 @@ fun SummaryScreen(
         val targetYear = selectedMonthCal.get(Calendar.YEAR)
         val targetMonth = selectedMonthCal.get(Calendar.MONTH)
         transactions.filter { tx ->
-            if (tx.timestamp <= 0L) {
+            !tx.needsReview && if (tx.timestamp <= 0L) {
                 monthOffset == 0
             } else {
                 val cal = Calendar.getInstance().apply { timeInMillis = tx.timestamp }
@@ -112,6 +116,12 @@ fun SummaryScreen(
         filteredTransactions
             .filter { it.type == TransactionType.INCOME }
             .sumOf { it.amount }
+    }
+    val expenseBySource = remember(filteredTransactions) {
+        SourceBreakdown.build(filteredTransactions, TransactionType.EXPENSE)
+    }
+    val incomeBySource = remember(filteredTransactions) {
+        SourceBreakdown.build(filteredTransactions, TransactionType.INCOME)
     }
     val netBalance = totalIncome - totalExpense
 
@@ -468,6 +478,49 @@ fun SummaryScreen(
                 }
             }
 
+            // Section "Per sumber (bank & e-wallet)"
+            item {
+                Text("Per sumber (bank & e-wallet)", color = MaterialTheme.colorScheme.onSurface, fontSize = 16.sp, fontWeight = FontWeight.Bold)
+            }
+
+            item {
+                var sourceMode by remember { mutableIntStateOf(0) }
+                val activeShares = if (sourceMode == 0) expenseBySource else incomeBySource
+                val isIncomeMode = sourceMode == 1
+
+                SummarySectionCard {
+                    SlidingSegmentedControl(
+                        options = listOf("Pengeluaran", "Pemasukan"),
+                        selectedIndex = sourceMode,
+                        onSelect = { sourceMode = it },
+                        itemHeight = 40.dp,
+                        fontSize = 13.sp
+                    )
+
+                    if (activeShares.isEmpty()) {
+                        Text(
+                            text = if (isIncomeMode) {
+                                "Belum ada pemasukan tercatat bulan ini."
+                            } else {
+                                "Belum ada pengeluaran tercatat bulan ini."
+                            },
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            fontSize = 13.sp
+                        )
+                    } else {
+                        activeShares.forEachIndexed { index, share ->
+                            SourceBreakdownRow(
+                                share = share,
+                                isIncome = isIncomeMode
+                            )
+                            if (index < activeShares.lastIndex) {
+                                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                            }
+                        }
+                    }
+                }
+            }
+
             // Section "Dibanding bulan lalu"
             item {
                 Text("Dibanding bulan lalu", color = MaterialTheme.colorScheme.onSurface, fontSize = 16.sp, fontWeight = FontWeight.Bold)
@@ -486,7 +539,7 @@ fun SummaryScreen(
                     val targetYear = previousMonthCal.get(Calendar.YEAR)
                     val targetMonth = previousMonthCal.get(Calendar.MONTH)
                     transactions.filter { tx ->
-                        tx.type == TransactionType.EXPENSE && if (tx.timestamp <= 0L) {
+                        !tx.needsReview && tx.type == TransactionType.EXPENSE && if (tx.timestamp <= 0L) {
                             monthOffset - 1 == 0
                         } else {
                             val cal = Calendar.getInstance().apply { timeInMillis = tx.timestamp }
@@ -1097,6 +1150,130 @@ private fun BudgetCountTile(label: String, count: Int, color: Color, modifier: M
             fontWeight = FontWeight.Bold
         )
         Text(label, color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 11.sp)
+    }
+}
+
+private fun summarySourceLogoRes(sourceName: String): Int? {
+    val name = sourceName.lowercase()
+    return when {
+        name.contains("gopay") -> R.drawable.logo_gopay
+        name.contains("dana") -> R.drawable.logo_dana
+        name.contains("shopeepay") || name.contains("shopee") -> R.drawable.logo_shopeepay
+        name.contains("ovo") -> R.drawable.logo_ovo
+        name.contains("linkaja") -> R.drawable.logo_linkaja
+        name.contains("bca") -> R.drawable.logo_bca
+        name.contains("mandiri") || name.contains("livin") -> R.drawable.logo_mandiri
+        name.contains("bni") || name.contains("wondr") -> R.drawable.logo_bni
+        name.contains("seabank") -> R.drawable.logo_seabank
+        name.contains("bri") || name.contains("brimo") -> R.drawable.logo_bri
+        name.contains("jago") -> R.drawable.logo_jago
+        name.contains("bsi") || name.contains("byond") -> R.drawable.logo_bsi
+        name.contains("octo") || name.contains("cimb") -> R.drawable.logo_cimb
+        name.contains("permata") -> R.drawable.logo_permata
+        name.contains("jenius") -> R.drawable.logo_jenius
+        name.contains("neobank") -> R.drawable.logo_neobank
+        name.contains("allo") -> R.drawable.logo_allo
+        name.contains("superbank") -> R.drawable.logo_superbank
+        name.contains("krom") -> R.drawable.logo_krom
+        name.contains("gmail") -> R.drawable.logo_gmail
+        else -> null
+    }
+}
+
+@Composable
+private fun SourceBreakdownRow(
+    share: SourceShare,
+    isIncome: Boolean
+) {
+    val logoRes = summarySourceLogoRes(share.sourceName)
+    val accentColor = if (isIncome) IncomeCyan else WalleyCyan
+    val amountText = if (isIncome) "+${formatRupiah(share.amount)}" else "-${formatRupiah(share.amount)}"
+
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            if (logoRes != null) {
+                Image(
+                    painter = painterResource(id = logoRes),
+                    contentDescription = share.sourceName,
+                    modifier = Modifier
+                        .size(36.dp)
+                        .clip(CircleShape)
+                )
+            } else {
+                Box(
+                    contentAlignment = Alignment.Center,
+                    modifier = Modifier
+                        .size(36.dp)
+                        .clip(CircleShape)
+                        .background(accentColor.copy(alpha = 0.12f))
+                ) {
+                    Icon(
+                        painter = painterResource(
+                            id = if (share.channel == SourceChannel.EMAIL_BANK) R.drawable.ic_mail else R.drawable.ic_wallet
+                        ),
+                        contentDescription = share.sourceName,
+                        tint = accentColor,
+                        modifier = Modifier.size(18.dp)
+                    )
+                }
+            }
+
+            Spacer(modifier = Modifier.width(12.dp))
+
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = share.sourceName,
+                    color = MaterialTheme.colorScheme.onSurface,
+                    fontSize = 14.sp,
+                    fontWeight = FontWeight.Bold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+                Text(
+                    text = "${share.channel.label} • ${share.transactionCount} transaksi",
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    fontSize = 12.sp,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+
+            Spacer(modifier = Modifier.width(8.dp))
+
+            Column(horizontalAlignment = Alignment.End) {
+                Text(
+                    text = amountText,
+                    color = if (isIncome) IncomeCyan else MaterialTheme.colorScheme.onSurface,
+                    fontSize = 14.sp,
+                    fontWeight = FontWeight.Bold
+                )
+                Text(
+                    text = share.percentLabel,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.Medium
+                )
+            }
+        }
+
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(6.dp)
+                .clip(RoundedCornerShape(3.dp))
+                .background(MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f))
+        ) {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth(share.fraction.coerceIn(0.03f, 1f))
+                    .fillMaxHeight()
+                    .clip(RoundedCornerShape(3.dp))
+                    .background(accentColor)
+            )
+        }
     }
 }
 

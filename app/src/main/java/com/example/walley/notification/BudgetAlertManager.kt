@@ -36,7 +36,7 @@ class BudgetAlertManager private constructor(context: Context) {
                 val monthKey = BudgetAlertEvaluator.monthKey(now)
                 val limits = budgetRepository.budgetLimits.value
                 val expenseByCategory = BudgetAlertEvaluator.currentMonthExpenseByCategory(
-                    sqliteHelper.getAllTransactionsSnapshot(),
+                    sqliteHelper.getAllTransactionsSnapshot().filter { !it.needsReview },
                     now
                 )
 

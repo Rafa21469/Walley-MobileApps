@@ -107,7 +107,7 @@ fun BudgetHistoryScreen(
     val months = remember(allTransactions, budgetLimits, nowMillis) {
         BudgetHistory.build(
             expenses = allTransactions
-                .filter { it.type == TransactionType.EXPENSE }
+                .filter { !it.needsReview && it.type == TransactionType.EXPENSE }
                 .map { ExpenseEntry(it.amount, it.timestamp) },
             history = budgetLimits.monthlyHistory,
             fallbackLimit = budgetLimits.monthlyLimit,

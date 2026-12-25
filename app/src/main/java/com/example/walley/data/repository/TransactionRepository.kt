@@ -28,13 +28,17 @@ class TransactionRepository(context: Context) {
         helper.ensureLoaded()
     }
 
+    suspend fun getAllTransactionsSnapshot(): List<TransactionEntity> = withContext(Dispatchers.IO) {
+        helper.getAllTransactionsSnapshot()
+    }
+
     /** Menyimpan transaksi baru atau hasil edit; waktu ubahnya dicatat untuk sinkron. */
     suspend fun insertTransaction(transaction: TransactionEntity) = withContext(Dispatchers.IO) {
         val stamped = transaction.copy(updatedAt = System.currentTimeMillis())
         helper.insertTransaction(stamped)
         cloudSync.pushTransactionAsync(stamped)
-        // Periksa batas anggaran setelah pengeluaran tersimpan (tidak pernah melempar error).
-        if (stamped.type == "EXPENSE") {
+        // Periksa batas anggaran setelah pengeluaran yang sudah dikonfirmasi tersimpan.
+        if (stamped.type == "EXPENSE" && !stamped.needsReview) {
             budgetAlerts.checkAndNotify()
         }
     }

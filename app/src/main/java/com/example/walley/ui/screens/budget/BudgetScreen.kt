@@ -84,7 +84,7 @@ fun BudgetScreen(
         val targetYear = now.get(Calendar.YEAR)
         val targetMonth = now.get(Calendar.MONTH)
         allTransactions.filter { tx ->
-            if (tx.timestamp <= 0L) {
+            !tx.needsReview && if (tx.timestamp <= 0L) {
                 true
             } else {
                 val cal = Calendar.getInstance().apply { timeInMillis = tx.timestamp }
@@ -103,7 +103,7 @@ fun BudgetScreen(
 
     // Transaksi pertama pengguna (semua jenis): untuk pengguna baru, pola dihitung sejak tanggal itu.
     val firstDataMillis = remember(allTransactions) {
-        allTransactions.map { it.timestamp }.filter { it > 0L }.minOrNull()
+        allTransactions.filter { !it.needsReview }.map { it.timestamp }.filter { it > 0L }.minOrNull()
     }
 
     // Batas anggaran yang disimpan pengguna (sumber sama dengan Ringkasan, Transaksi, dan notifikasi).

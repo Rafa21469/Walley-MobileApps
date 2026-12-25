@@ -104,10 +104,10 @@ fun TransactionsScreen(
     }
 
     val totalExpense = remember(filteredTransactions) {
-        filteredTransactions.filter { it.type == TransactionType.EXPENSE }.sumOf { it.amount }
+        filteredTransactions.filter { !it.needsReview && it.type == TransactionType.EXPENSE }.sumOf { it.amount }
     }
     val totalIncome = remember(filteredTransactions) {
-        filteredTransactions.filter { it.type == TransactionType.INCOME }.sumOf { it.amount }
+        filteredTransactions.filter { !it.needsReview && it.type == TransactionType.INCOME }.sumOf { it.amount }
     }
     // Batas anggaran bulanan yang disimpan pengguna; 0 berarti belum diatur (baris sisa disembunyikan).
     val budgetLimits by viewModel.budgetLimits.collectAsState()
@@ -431,9 +431,11 @@ fun TransactionsScreen(
 /** Judul hari ("Hari ini", "Kemarin", "Rab, 16 Des 2026") beserta total bersih hari itu. */
 @Composable
 private fun DayHeader(dayGroup: String, transactions: List<Transaction>, showTopLine: Boolean) {
-    val daySubtotal = transactions.sumOf {
-        if (it.type == TransactionType.INCOME) it.amount else -it.amount
-    }
+    val daySubtotal = transactions
+        .filter { !it.needsReview }
+        .sumOf {
+            if (it.type == TransactionType.INCOME) it.amount else -it.amount
+        }
     val subtotalText = when {
         daySubtotal > 0 -> "+${formatRupiah(daySubtotal)}"
         daySubtotal < 0 -> "-${formatRupiah(-daySubtotal)}"

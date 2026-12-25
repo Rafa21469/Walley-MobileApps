@@ -17,6 +17,7 @@ import com.example.walley.parser.NotificationParserEngine
 import com.example.walley.util.NotificationDedup
 import com.example.walley.util.NotificationEvent
 import com.example.walley.util.NotificationPermissionHelper
+import com.example.walley.util.TopUpTransferDetector
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -141,6 +142,64 @@ class WalleyNotificationListenerService : NotificationListenerService() {
                 val repo = TransactionRepository(applicationContext)
 
                 if (parsed != null && parsed.amount > 0) {
+                    val sourceLabel = parsed.sourceLabelOverride ?: appRule.displayName
+                    val rawCombined = "$title: $text"
+                    val recentTxs = repo.getAllTransactionsSnapshot()
+
+                    // Kasus A: Notifikasi Top Up e-wallet masuk setelah debit m-banking/email bank (<= 2 menit)
+                    if (appRule.category == SourceCategory.E_WALLET &&
+                        parsed.type == TransactionType.INCOME &&
+                        TopUpTransferDetector.isEWalletTopUpText(parsed.merchant, rawCombined)
+                    ) {
+                        val matchedBankDebit = TopUpTransferDetector.findMatchingBankDebit(
+                            recentTransactions = recentTxs,
+                            topUpAmount = parsed.amount,
+                            nowMillis = now
+                        )
+                        if (matchedBankDebit != null) {
+                            val reviewNote = TopUpTransferDetector.buildReviewNote(appRule.displayName)
+                            val updatedNote = if (matchedBankDebit.note.isNullOrBlank()) {
+                                reviewNote
+                            } else {
+                                "${matchedBankDebit.note} ($reviewNote)"
+                            }
+                            repo.insertTransaction(
+                                matchedBankDebit.copy(
+                                    needsReview = true,
+                                    note = updatedNote
+                                )
+                            )
+                            sourceRepo.updateLastReadTime(appRule.id, now)
+                            Log.d(
+                                "WalleyService",
+                                "Top up ${appRule.displayName} cocok dengan debit bank ${matchedBankDebit.id}; pemasukan semu dilewati dan debit ditandai Perlu Ditinjau"
+                            )
+                            return@launch
+                        }
+                    }
+
+                    // Kasus B: Notifikasi debit m-banking/email bank masuk setelah Top Up e-wallet (<= 2 menit)
+                    var flaggedTopUpReviewNote: String? = null
+                    if ((appRule.category == SourceCategory.M_BANKING || appRule.category == SourceCategory.EMAIL) &&
+                        parsed.type == TransactionType.EXPENSE
+                    ) {
+                        val matchedTopUp = TopUpTransferDetector.findMatchingEWalletTopUp(
+                            recentTransactions = recentTxs,
+                            debitAmount = parsed.amount,
+                            nowMillis = now
+                        )
+                        if (matchedTopUp != null) {
+                            repo.deleteTransaction(matchedTopUp.id)
+                            flaggedTopUpReviewNote = TopUpTransferDetector.buildReviewNote(
+                                matchedTopUp.sourceAppName ?: "e-wallet"
+                            )
+                            Log.d(
+                                "WalleyService",
+                                "Debit bank cocok dengan top up e-wallet ${matchedTopUp.id}; top up semu dihapus dan debit ditandai Perlu Ditinjau"
+                            )
+                        }
+                    }
+
                     val existingMapping = repo.getCategoryForMerchant(parsed.merchant)
                     val categoryName = existingMapping?.categoryName ?: parsed.suggestedCategoryName
                     val categoryId = existingMapping?.categoryId ?: resolveCategoryId(categoryName)
@@ -155,9 +214,10 @@ class WalleyNotificationListenerService : NotificationListenerService() {
                         timestamp = now,
                         dayGroup = "Hari ini",
                         isAutoParsed = true,
-                        needsReview = false,
-                        sourceAppName = parsed.sourceLabelOverride ?: appRule.displayName,
-                        rawText = "$title: $text"
+                        needsReview = flaggedTopUpReviewNote != null,
+                        sourceAppName = sourceLabel,
+                        rawText = rawCombined,
+                        note = flaggedTopUpReviewNote
                     )
                     repo.insertTransaction(entity)
                     sourceRepo.updateLastReadTime(appRule.id, now)
