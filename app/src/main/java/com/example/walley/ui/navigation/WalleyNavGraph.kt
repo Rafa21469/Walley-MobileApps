@@ -107,6 +107,7 @@ fun WalleyMainApp() {
         }
     }
     var showHelpDialog by remember { mutableStateOf(false) }
+    var pendingLogoutNavigateToOnboarding by remember { mutableStateOf<Boolean?>(null) }
 
     val scope = rememberCoroutineScope()
 
@@ -285,12 +286,7 @@ fun WalleyMainApp() {
                         onOpenSettings = { navController.navigate(Screen.AppSources.route) },
                         onOpenExport = { navController.navigate(Screen.Export.route) },
                         onOpenHelp = { showHelpDialog = true },
-                        onLogout = {
-                            authViewModel.logout()
-                            navController.navigate(Screen.Onboarding.route) {
-                                popUpTo(0) { inclusive = true }
-                            }
-                        }
+                        onLogout = { pendingLogoutNavigateToOnboarding = true }
                     )
                 }
 
@@ -382,7 +378,7 @@ fun WalleyMainApp() {
                         authState = authState,
                         onSignInWithGoogle = { authViewModel.signInWithGoogle(context) },
                         onSyncNow = { authViewModel.syncNow() },
-                        onSignOut = { authViewModel.signOut() },
+                        onSignOut = { pendingLogoutNavigateToOnboarding = false },
                         onClearAuthError = { authViewModel.clearError() },
                         onBack = { navController.popBackStack() }
                     )
@@ -414,6 +410,72 @@ fun WalleyMainApp() {
                     )
                 }
             }
+        }
+    }
+
+    // Logout Confirmation Dialog
+    val shouldNavigateOnboarding = pendingLogoutNavigateToOnboarding
+    if (shouldNavigateOnboarding != null) {
+        val currentEmail = authState.user?.email
+        val isGoogleLoggedIn = currentEmail != null
+        WalleyTheme(darkTheme = isDarkMode) {
+            AlertDialog(
+                onDismissRequest = { pendingLogoutNavigateToOnboarding = null },
+                icon = {
+                    Icon(
+                        painter = painterResource(id = R.drawable.ic_logout),
+                        contentDescription = "Keluar",
+                        tint = ExpenseRed,
+                        modifier = Modifier.size(24.dp)
+                    )
+                },
+                title = {
+                    Text(
+                        text = if (isGoogleLoggedIn) "Yakin ingin keluar?" else "Keluar dari Mode Lokal?",
+                        color = MaterialTheme.colorScheme.onSurface,
+                        fontSize = 18.sp,
+                        fontWeight = FontWeight.Bold
+                    )
+                },
+                text = {
+                    Text(
+                        text = if (isGoogleLoggedIn) {
+                            "Kamu akan keluar dari akun $currentEmail. Data di perangkat ini akan dibersihkan, tetapi riwayatmu tetap tersimpan aman di akun Google."
+                        } else {
+                            "Seluruh data transaksi di perangkat ini akan terhapus permanen karena belum terhubung ke akun Google."
+                        },
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        fontSize = 14.sp,
+                        lineHeight = 20.sp
+                    )
+                },
+                confirmButton = {
+                    Button(
+                        onClick = {
+                            pendingLogoutNavigateToOnboarding = null
+                            if (shouldNavigateOnboarding) {
+                                authViewModel.logout()
+                                navController.navigate(Screen.Onboarding.route) {
+                                    popUpTo(0) { inclusive = true }
+                                }
+                            } else {
+                                authViewModel.signOut()
+                            }
+                        },
+                        colors = ButtonDefaults.buttonColors(containerColor = ExpenseRed, contentColor = Color.White),
+                        shape = RoundedCornerShape(10.dp)
+                    ) {
+                        Text("Keluar", fontSize = 14.sp, fontWeight = FontWeight.Bold)
+                    }
+                },
+                dismissButton = {
+                    TextButton(onClick = { pendingLogoutNavigateToOnboarding = null }) {
+                        Text("Batal", color = MaterialTheme.colorScheme.onSurfaceVariant, fontWeight = FontWeight.SemiBold)
+                    }
+                },
+                containerColor = MaterialTheme.colorScheme.surface,
+                shape = RoundedCornerShape(20.dp)
+            )
         }
     }
 
