@@ -12,6 +12,7 @@ import com.example.walley.data.repository.CategoryRepository
 import com.example.walley.model.Category
 import com.example.walley.model.SourceCategory
 import com.example.walley.model.TransactionType
+import com.example.walley.notification.BudgetNotifier
 import com.example.walley.parser.GmailBankTransferParser
 import com.example.walley.parser.NotificationParserEngine
 import com.example.walley.util.NotificationDedup
@@ -170,6 +171,12 @@ class WalleyNotificationListenerService : NotificationListenerService() {
                                 )
                             )
                             sourceRepo.updateLastReadTime(appRule.id, now)
+                            BudgetNotifier(applicationContext).notifyNeedsReview(
+                                merchant = matchedBankDebit.merchant,
+                                sourceName = matchedBankDebit.sourceAppName ?: "Bank",
+                                amount = matchedBankDebit.amount,
+                                reasonNote = reviewNote
+                            )
                             Log.d(
                                 "WalleyService",
                                 "Top up ${appRule.displayName} cocok dengan debit bank ${matchedBankDebit.id}; pemasukan semu dilewati dan debit ditandai Perlu Ditinjau"
@@ -221,6 +228,14 @@ class WalleyNotificationListenerService : NotificationListenerService() {
                     )
                     repo.insertTransaction(entity)
                     sourceRepo.updateLastReadTime(appRule.id, now)
+                    if (flaggedTopUpReviewNote != null) {
+                        BudgetNotifier(applicationContext).notifyNeedsReview(
+                            merchant = entity.merchant,
+                            sourceName = sourceLabel,
+                            amount = entity.amount,
+                            reasonNote = flaggedTopUpReviewNote
+                        )
+                    }
                     Log.d("WalleyService", "Transaksi otomatis berhasil dicatat: ${parsed.type} ${parsed.merchant} - ${parsed.amount}")
                 } else if (unparsedGmailHint != null) {
                     val fallbackCategory = if (unparsedGmailHint.likelyType == TransactionType.INCOME) "Pemasukan" else "Lainnya"
@@ -240,6 +255,11 @@ class WalleyNotificationListenerService : NotificationListenerService() {
                     )
                     repo.insertTransaction(entity)
                     sourceRepo.updateLastReadTime(appRule.id, now)
+                    BudgetNotifier(applicationContext).notifyNeedsReview(
+                        merchant = entity.merchant,
+                        sourceName = "Gmail • ${unparsedGmailHint.bankName}",
+                        amount = 0.0
+                    )
                     Log.d("WalleyService", "Email transaksi bank terpotong di notifikasi Gmail, ditandai Perlu Ditinjau")
                 } else {
                     val entity = TransactionEntity(
@@ -258,6 +278,11 @@ class WalleyNotificationListenerService : NotificationListenerService() {
                     )
                     repo.insertTransaction(entity)
                     sourceRepo.updateLastReadTime(appRule.id, now)
+                    BudgetNotifier(applicationContext).notifyNeedsReview(
+                        merchant = entity.merchant,
+                        sourceName = appRule.displayName,
+                        amount = 0.0
+                    )
                     Log.d("WalleyService", "Notifikasi pengeluaran tidak berhasil diparse penuh, ditandai Perlu Ditinjau")
                 }
             } catch (e: Throwable) {
