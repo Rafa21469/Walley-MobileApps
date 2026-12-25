@@ -1,0 +1,25 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp"
+    android:height="24dp"
+    android:viewportWidth="24"
+    android:viewportHeight="24">
+
+    <!-- Siluet monokrom transparan logo Walley (W + panah) untuk status bar notifikasi Android -->
+    <path
+        android:fillColor="#00000000"
+        android:pathData="M2.5,6.2 L7,19.5 L10.8,10.8 L14.5,19.5 L21.5,4.5"
+        android:strokeColor="#FFFFFF"
+        android:strokeWidth="2.4"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round" />
+
+    <path
+        android:fillColor="#00000000"
+        android:pathData="M16.5,5.3 L21.5,4.5 L20.7,9.5"
+        android:strokeColor="#FFFFFF"
+        android:strokeWidth="2.4"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round" />
+
+</vector>

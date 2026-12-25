@@ -46,7 +46,7 @@ class BudgetNotifier(context: Context) {
         val text = "Terpakai ${alert.usedPercent}% (${formatRupiah(alert.spent)} dari ${formatRupiah(alert.limit)}) bulan ini."
 
         val notification = NotificationCompat.Builder(appContext, CHANNEL_ID)
-            .setSmallIcon(R.drawable.ic_alert_triangle)
+            .setSmallIcon(R.drawable.ic_stat_walley)
             .setColor(ACCENT_COLOR)
             .setContentTitle(title)
             .setContentText(text)
@@ -86,7 +86,7 @@ class BudgetNotifier(context: Context) {
         }
 
         val notification = NotificationCompat.Builder(appContext, CHANNEL_ID)
-            .setSmallIcon(R.drawable.ic_bell)
+            .setSmallIcon(R.drawable.ic_stat_walley)
             .setColor(ACCENT_COLOR)
             .setContentTitle(title)
             .setContentText(text)
