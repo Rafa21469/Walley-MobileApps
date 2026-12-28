@@ -154,13 +154,12 @@ Backup otomatis Android untuk data lokal dinonaktifkan secara eksplisit (`androi
 
 ## Pedoman Antarmuka dan Ikonografi
 
-Seluruh kontribusi wajib mengikuti kebijakan antarmuka pada [AGENTS.md](AGENTS.md):
+Seluruh kontribusi wajib mengikuti kebijakan antarmuka proyek:
 
 - Tidak menggunakan emoji Unicode, piktograf, emotikon teks, atau simbol karakter mentah di dalam kode sumber, teks UI, resource, maupun dokumentasi.
 - Seluruh ikon antarmuka harus menggunakan Android Vector Drawable berbasis SVG (`app/src/main/res/drawable/ic_*.xml`) atau definisi Compose `ImageVector` di `WalleyIcons.kt` mengikuti konvensi stroke bergaya Lucide `24dp`.
 
 ## Dokumentasi Terkait
 
-- [AGENTS.md](AGENTS.md) - Kebijakan UI dan ikonografi proyek
 - [FIREBASE_SETUP.md](FIREBASE_SETUP.md) - Panduan konfigurasi Firebase Authentication dan Cloud Firestore
 - [WALLEY_DEVELOPMENT_NOTES.md](WALLEY_DEVELOPMENT_NOTES.md) - Catatan pengembangan dan audit fitur

@@ -19,3 +19,6 @@ local.properties
 
 # Firebase config (bagikan secara pribadi ke tim, jangan di-commit ke repo publik)
 app/google-services.json
+
+# Instruksi lokal AI agent
+AGENTS.md
