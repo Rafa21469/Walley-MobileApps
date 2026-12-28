@@ -47,12 +47,12 @@ import com.example.walley.ui.components.WalleyIcons
 import com.example.walley.ui.theme.ExpenseRed
 import com.example.walley.ui.theme.IconTileCyan
 import com.example.walley.ui.theme.IconTileTint
-import com.example.walley.ui.theme.SelectedFill
 import com.example.walley.ui.theme.TextDarkMuted
 import com.example.walley.ui.theme.TextDarkPrimary
 import com.example.walley.ui.theme.TextDarkSecondary
 import com.example.walley.ui.theme.WalleyCardBorder
 import com.example.walley.ui.theme.WalleyCardWhite
+import com.example.walley.ui.theme.WalleyCyan
 import com.example.walley.ui.theme.WalleyHeroBorder
 import com.example.walley.ui.theme.WalleyHeroBrush
 
@@ -114,7 +114,10 @@ fun MoreScreen(
                             onCheckedChange = onDarkModeChange,
                             colors = SwitchDefaults.colors(
                                 checkedThumbColor = Color.White,
-                                checkedTrackColor = SelectedFill
+                                checkedTrackColor = WalleyCyan,
+                                uncheckedThumbColor = Color(0xFF64748B),
+                                uncheckedTrackColor = Color(0xFFCBD5E1),
+                                uncheckedBorderColor = Color.Transparent
                             )
                         )
                     }
