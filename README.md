@@ -49,10 +49,23 @@ Walley menyediakan parser dan konfigurasi bawaan untuk 20 kanal notifikasi keuan
 | Antarmuka (UI) | Jetpack Compose (BOM 2026.02.01), Material 3 |
 | Navigasi | Jetpack Navigation Compose 2.8.8 |
 | Manajemen State | MVVM, ViewModel, Kotlin Coroutines & StateFlow |
-| Penyimpanan Lokal | Android SQLite (`SQLiteOpenHelper`), `SharedPreferences` |
-| Autentikasi & Sinkronisasi Cloud | Firebase Auth, Cloud Firestore (Firebase BOM 33.10.0), Android Credential Manager 1.5.0 |
+| Database Lokal | Android SQLite (`SQLiteOpenHelper`), `SharedPreferences` |
+| Database Cloud | Firebase Cloud Firestore (Firebase BOM 33.10.0) |
+| Autentikasi | Firebase Auth, Google Sign-In via Android Credential Manager 1.5.0 |
 | Build System | Gradle (AGP 9.4.1), Version Catalog (`gradle/libs.versions.toml`) |
 | Target SDK Android | `minSdk 24` (Android 7.0), `compileSdk 35`, `targetSdk 35` |
+
+## Arsitektur Database
+
+Walley menggunakan arsitektur penyimpanan dua lapis (*local-first* dengan sinkronisasi cloud):
+
+- **Database Lokal (Android SQLite - `WalleySQLiteHelper`):** Menyimpan data utama secara offline di perangkat melalui tabel `transactions`, `merchant_mappings`, `app_sources`, `category_budgets`, dan `deleted_transactions` (penanda hapus untuk sinkronisasi), serta `SharedPreferences` (`AppPreferences`) untuk preferensi aplikasi dan konfigurasi anggaran.
+- **Database Cloud (Firebase Cloud Firestore - `CloudSyncRepository`):** Aktif saat pengguna masuk dengan akun Google untuk sinkronisasi data lintas perangkat di bawah path `users/{uid}`:
+  - `users/{uid}/transactions` - riwayat transaksi pengguna
+  - `users/{uid}/merchant_mappings` - pemetaan kategori otomatis per merchant
+  - `users/{uid}/category_budgets` - batas anggaran per kategori
+  - `users/{uid}/settings/budget` - batas anggaran bulanan dan riwayat batas anggaran
+  - `users/{uid}/settings/categories` - daftar kategori kustom
 
 ## Struktur Proyek
 
