@@ -51,25 +51,25 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.PlatformTextStyle
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.Job
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlin.math.roundToInt
 
 data class SlidingTab(val title: String, @DrawableRes val iconRes: Int)
 
-/** Tinggi isi kapsul tab; kapsul penanda memenuhi satu tab penuh. */
-private val BarHeight = 56.dp
+/** Tinggi default isi kapsul tab; bersama padding 5dp di luar, total 64dp (sama dengan tombol tambah). */
+private val DefaultBarHeight = 54.dp
 
-/** Pegas meluncurnya kapsul: sedikit memantul, tidak terlalu lama. */
-private val SlideSpring = spring<Float>(dampingRatio = 0.75f, stiffness = Spring.StiffnessMediumLow)
-
-/** Jeda sebelum halaman pindah, supaya kapsul sempat meluncur dulu dan dua animasi tidak bertabrakan. */
-private const val NAVIGATE_DELAY_MS = 140L
+/** Pegas meluncurnya kapsul: responsif dan berhenti halus tanpa pantulan berlebih. */
+private val SlideSpring = spring<Float>(dampingRatio = 0.82f, stiffness = Spring.StiffnessMedium)
 
 /**
  * Tab bawah dengan kapsul penanda yang bisa ditahan lalu digeser ke kiri/kanan untuk pindah tab.
@@ -90,7 +90,8 @@ fun SlidingTabBar(
     selectedIconColor: Color,
     selectedTextColor: Color,
     unselectedColor: Color,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    barHeight: Dp = DefaultBarHeight
 ) {
     val count = tabs.size
     val lastIndex = (count - 1).toFloat()
@@ -131,27 +132,30 @@ fun SlidingTabBar(
         label = "tabIndicatorScale"
     )
 
-    /** Luncurkan kapsul ke [target] lalu buka halamannya sesaat kemudian. */
+    /** Luncurkan kapsul ke [target] dan langsung pindah halaman supaya dua animasi berjalan serempak tanpa tersendat di tengah. */
     fun slideTo(target: Int, initialVelocity: Float = 0f) {
+        if (target != currentSelected) {
+            currentOnSelect(target)
+        }
         slideJob?.cancel()
         slideJob = scope.launch {
-            launch { position.animateTo(target.toFloat(), SlideSpring, initialVelocity) }
-            if (target != currentSelected) {
-                delay(NAVIGATE_DELAY_MS)
-                currentOnSelect(target)
-            }
+            position.animateTo(target.toFloat(), SlideSpring, initialVelocity)
         }
     }
 
     BoxWithConstraints(
         modifier = modifier
             .fillMaxWidth()
-            .height(BarHeight)
+            .height(barHeight)
     ) {
         val tabWidthPx = constraints.maxWidth / count.toFloat()
         val tabWidthDp = with(density) { tabWidthPx.toDp() }
         // Layar sempit (tab kurang dari 60dp): label sedikit dikecilkan supaya tidak terpotong.
-        val labelSize = if (tabWidthDp < 60.dp) 10.sp else 11.sp
+        val isNarrow = tabWidthDp < 60.dp
+        val labelSize = if (isNarrow) 10.sp else 11.sp
+        val labelLineHeight = if (isNarrow) 12.sp else 13.sp
+        val iconSize = if (barHeight < 52.dp) 20.dp else 21.dp
+        val iconLabelGap = if (barHeight < 52.dp) 3.dp else 4.dp
 
         val dragState = rememberDraggableState { deltaPx ->
             dragPosition = (dragPosition + deltaPx / tabWidthPx).coerceIn(0f, lastIndex)
@@ -205,7 +209,10 @@ fun SlidingTabBar(
                     selectedTextColor = selectedTextColor,
                     unselectedColor = unselectedColor,
                     modifier = Modifier.weight(1f),
+                    iconSize = iconSize,
+                    iconLabelGap = iconLabelGap,
                     labelSize = labelSize,
+                    labelLineHeight = labelLineHeight,
                     onClick = { if (index != selectedIndex) slideTo(index) }
                 )
             }
@@ -222,7 +229,10 @@ private fun TabItem(
     selectedTextColor: Color,
     unselectedColor: Color,
     modifier: Modifier,
-    labelSize: androidx.compose.ui.unit.TextUnit,
+    iconSize: Dp,
+    iconLabelGap: Dp,
+    labelSize: TextUnit,
+    labelLineHeight: TextUnit,
     onClick: () -> Unit
 ) {
     val iconColor by animateColorAsState(
@@ -252,13 +262,18 @@ private fun TabItem(
             painter = painterResource(tab.iconRes),
             contentDescription = null,
             tint = iconColor,
-            modifier = Modifier.size(22.dp)
+            modifier = Modifier.size(iconSize)
         )
-        Spacer(modifier = Modifier.height(3.dp))
+        Spacer(modifier = Modifier.height(iconLabelGap))
         Text(
             text = tab.title,
-            fontSize = labelSize,
-            fontWeight = if (active) FontWeight.SemiBold else FontWeight.Normal,
+            style = TextStyle(
+                fontSize = labelSize,
+                lineHeight = labelLineHeight,
+                letterSpacing = 0.sp,
+                fontWeight = if (active) FontWeight.SemiBold else FontWeight.Normal,
+                platformStyle = PlatformTextStyle(includeFontPadding = false)
+            ),
             color = textColor,
             maxLines = 1,
             softWrap = false,

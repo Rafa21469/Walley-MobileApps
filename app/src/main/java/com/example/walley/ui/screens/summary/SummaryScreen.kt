@@ -53,6 +53,8 @@ import com.example.walley.R
 import com.example.walley.model.TransactionType
 import com.example.walley.ui.components.MAX_MONTH_OFFSET
 import com.example.walley.ui.components.MonthSwitcher
+import com.example.walley.ui.components.monthSwipe
+import com.example.walley.ui.components.TransactionCalendarSheet
 import com.example.walley.ui.components.BudgetLimitDialog
 import com.example.walley.util.CategoryBreakdown
 import com.example.walley.ui.components.categoryIconRes
@@ -78,6 +80,18 @@ fun SummaryScreen(
     val transactions by viewModel.transactionsState.collectAsState()
 
     var monthOffset by remember { mutableIntStateOf(0) }
+    var showCalendar by remember { mutableStateOf(false) }
+    if (showCalendar) {
+        TransactionCalendarSheet(
+            transactions = transactions,
+            monthOffset = monthOffset,
+            onPickMonth = { offset ->
+                monthOffset = offset.coerceAtMost(MAX_MONTH_OFFSET)
+                showCalendar = false
+            },
+            onDismiss = { showCalendar = false }
+        )
+    }
     val selectedMonthCal = remember(monthOffset) {
         Calendar.getInstance().apply { add(Calendar.MONTH, monthOffset) }
     }
@@ -89,11 +103,12 @@ fun SummaryScreen(
     val filteredTransactions = remember(transactions, monthOffset) {
         val targetYear = selectedMonthCal.get(Calendar.YEAR)
         val targetMonth = selectedMonthCal.get(Calendar.MONTH)
+        val cal = Calendar.getInstance()
         transactions.filter { tx ->
             !tx.needsReview && if (tx.timestamp <= 0L) {
                 monthOffset == 0
             } else {
-                val cal = Calendar.getInstance().apply { timeInMillis = tx.timestamp }
+                cal.timeInMillis = tx.timestamp
                 cal.get(Calendar.YEAR) == targetYear && cal.get(Calendar.MONTH) == targetMonth
             }
         }
@@ -210,6 +225,10 @@ fun SummaryScreen(
                     Column(
                         modifier = Modifier
                             .fillMaxWidth()
+                            .monthSwipe(
+                                monthOffset = monthOffset,
+                                onMonthOffsetChange = { monthOffset = it.coerceAtMost(MAX_MONTH_OFFSET) }
+                            )
                             .padding(20.dp)
                     ) {
                         // Header: navigasi bulan
@@ -223,7 +242,8 @@ fun SummaryScreen(
                                 monthOffset = monthOffset,
                                 onMonthOffsetChange = { monthOffset = it.coerceAtMost(MAX_MONTH_OFFSET) },
                                 iconSize = 20.dp,
-                                fontSize = 15.sp
+                                fontSize = 15.sp,
+                                onLabelClick = { showCalendar = true }
                             )
                         }
 

@@ -55,7 +55,10 @@ import com.example.walley.data.export.ExportFileWriter
 import com.example.walley.model.BudgetHistoryRules
 import com.example.walley.model.TransactionType
 import com.example.walley.ui.components.SlidingSegmentedControl
+import com.example.walley.ui.components.MAX_MONTH_OFFSET
 import com.example.walley.ui.components.MonthSwitcher
+import com.example.walley.ui.components.monthSwipe
+import com.example.walley.ui.components.TransactionCalendarSheet
 import com.example.walley.ui.components.WalleyIcons
 import com.example.walley.ui.screens.transactions.TransactionsViewModel
 import com.example.walley.ui.screens.transactions.formatRupiah
@@ -100,6 +103,19 @@ fun ExportScreen(
     var allData by rememberSaveable { mutableStateOf(false) }
     var monthOffset by rememberSaveable { mutableStateOf(0) }
     var busy by remember { mutableStateOf(false) }
+    var showCalendar by remember { mutableStateOf(false) }
+
+    if (showCalendar) {
+        TransactionCalendarSheet(
+            transactions = transactions,
+            monthOffset = monthOffset,
+            onPickMonth = { offset ->
+                monthOffset = offset
+                showCalendar = false
+            },
+            onDismiss = { showCalendar = false }
+        )
+    }
 
     val period: ExportPeriod = remember(allData, monthOffset) {
         if (allData) {
@@ -205,32 +221,43 @@ fun ExportScreen(
             )
 
             // Kartu ringkasan periode
-            Column(
+            Box(
                 modifier = Modifier
                     .fillMaxWidth()
                     .clip(RoundedCornerShape(20.dp))
                     .background(WalleyHeroBrush)
                     .border(1.dp, WalleyHeroBorder, RoundedCornerShape(20.dp))
-                    .padding(20.dp)
             ) {
-                if (allData) {
-                    Text("Semua data", color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.Bold)
-                } else {
-                    MonthSwitcher(
-                        label = TransactionExport.periodLabel(period),
-                        monthOffset = monthOffset,
-                        onMonthOffsetChange = { monthOffset = it },
-                        iconSize = 28.dp,
-                        fontSize = 15.sp,
-                        iconPadding = 4.dp
-                    )
-                }
-                Spacer(modifier = Modifier.height(14.dp))
-                Text("${summary.transactionCount} transaksi akan diekspor", color = Color.White.copy(alpha = 0.7f), fontSize = 12.sp)
-                Spacer(modifier = Modifier.height(12.dp))
-                Row(modifier = Modifier.fillMaxWidth()) {
-                    SummaryStat("Pengeluaran", formatRupiah(summary.totalExpense), Color.White, Modifier.weight(1f))
-                    SummaryStat("Pemasukan", formatRupiah(summary.totalIncome), Color(0xFF22D3EE), Modifier.weight(1f))
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .monthSwipe(
+                            monthOffset = monthOffset,
+                            onMonthOffsetChange = { monthOffset = it.coerceAtMost(MAX_MONTH_OFFSET) },
+                            enabled = !allData
+                        )
+                        .padding(20.dp)
+                ) {
+                    if (allData) {
+                        Text("Semua data", color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.Bold)
+                    } else {
+                        MonthSwitcher(
+                            label = TransactionExport.periodLabel(period),
+                            monthOffset = monthOffset,
+                            onMonthOffsetChange = { monthOffset = it.coerceAtMost(MAX_MONTH_OFFSET) },
+                            iconSize = 28.dp,
+                            fontSize = 15.sp,
+                            iconPadding = 4.dp,
+                            onLabelClick = { showCalendar = true }
+                        )
+                    }
+                    Spacer(modifier = Modifier.height(14.dp))
+                    Text("${summary.transactionCount} transaksi akan diekspor", color = Color.White.copy(alpha = 0.7f), fontSize = 12.sp)
+                    Spacer(modifier = Modifier.height(12.dp))
+                    Row(modifier = Modifier.fillMaxWidth()) {
+                        SummaryStat("Pengeluaran", formatRupiah(summary.totalExpense), Color.White, Modifier.weight(1f))
+                        SummaryStat("Pemasukan", formatRupiah(summary.totalIncome), Color(0xFF22D3EE), Modifier.weight(1f))
+                    }
                 }
             }
 

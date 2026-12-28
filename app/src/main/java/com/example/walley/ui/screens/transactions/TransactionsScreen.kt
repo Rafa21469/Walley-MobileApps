@@ -29,7 +29,11 @@ import com.example.walley.model.Transaction
 import com.example.walley.model.TransactionType
 import com.example.walley.ui.components.MAX_MONTH_OFFSET
 import com.example.walley.ui.components.MonthSwitcher
+import com.example.walley.ui.components.monthSwipe
 import com.example.walley.ui.components.ActiveFilterChips
+import com.example.walley.ui.components.CalendarDay
+import com.example.walley.ui.components.TransactionCalendarSheet
+import com.example.walley.ui.components.monthOffsetOf
 import com.example.walley.ui.components.NotificationPermissionDialog
 import com.example.walley.ui.components.TransactionFilterSheet
 import com.example.walley.ui.components.customCategoryIconRes
@@ -45,12 +49,16 @@ import java.text.SimpleDateFormat
 import java.util.Calendar
 import java.util.Locale
 
+private val RupiahFormatter = object : ThreadLocal<NumberFormat>() {
+    override fun initialValue(): NumberFormat = NumberFormat.getCurrencyInstance(Locale("id", "ID"))
+}
+
 fun formatRupiah(amount: Double): String {
-    val formatter = NumberFormat.getCurrencyInstance(Locale("id", "ID"))
+    val formatter = RupiahFormatter.get() ?: NumberFormat.getCurrencyInstance(Locale("id", "ID"))
     return formatter.format(amount).replace(",00", "").replace("Rp", "Rp ")
 }
 
-@OptIn(ExperimentalFoundationApi::class)
+@OptIn(ExperimentalFoundationApi::class, ExperimentalMaterial3Api::class)
 @Composable
 fun TransactionsScreen(
     viewModel: TransactionsViewModel = viewModel(),
@@ -76,12 +84,14 @@ fun TransactionsScreen(
     val savedCategoryBudgets by viewModel.categoryBudgetsState.collectAsState()
 
     var monthOffset by remember { mutableIntStateOf(0) }
+    // Tanggal yang dipilih dari kalender; null berarti tampilkan sebulan penuh.
+    var selectedDay by remember { mutableStateOf<CalendarDay?>(null) }
+    var showCalendar by remember { mutableStateOf(false) }
 
     val listState = rememberLazyListState()
 
-    // Ganti bulan: daftar kembali ke paling atas.
-
-    LaunchedEffect(monthOffset) { listState.scrollToItem(0) }
+    // Ganti bulan atau tanggal: daftar kembali ke paling atas.
+    LaunchedEffect(monthOffset, selectedDay) { listState.scrollToItem(0) }
     val selectedMonthCal = remember(monthOffset) {
         Calendar.getInstance().apply { add(Calendar.MONTH, monthOffset) }
     }
@@ -93,11 +103,12 @@ fun TransactionsScreen(
     val filteredTransactions = remember(transactions, monthOffset) {
         val targetYear = selectedMonthCal.get(Calendar.YEAR)
         val targetMonth = selectedMonthCal.get(Calendar.MONTH)
+        val cal = Calendar.getInstance()
         transactions.filter { tx ->
             if (tx.timestamp <= 0L) {
                 monthOffset == 0
             } else {
-                val cal = Calendar.getInstance().apply { timeInMillis = tx.timestamp }
+                cal.timeInMillis = tx.timestamp
                 cal.get(Calendar.YEAR) == targetYear && cal.get(Calendar.MONTH) == targetMonth
             }
         }
@@ -122,8 +133,31 @@ fun TransactionsScreen(
     val transactionFilter by viewModel.transactionFilter.collectAsState()
     val customCategories by viewModel.customCategories.collectAsState()
     var showFilterSheet by remember { mutableStateOf(false) }
-    val visibleTransactions = remember(filteredTransactions, transactionFilter) {
-        transactionFilter.apply(filteredTransactions)
+    val visibleTransactions = remember(filteredTransactions, transactionFilter, selectedDay) {
+        val filtered = transactionFilter.apply(filteredTransactions)
+        val day = selectedDay
+        if (day == null) filtered else filtered.filter { day.matches(it.timestamp) }
+    }
+    val isListNarrowed = transactionFilter.isActive || selectedDay != null
+
+    if (showCalendar) {
+        TransactionCalendarSheet(
+            transactions = transactions,
+            monthOffset = monthOffset,
+            selectedDay = selectedDay,
+            onPickMonth = { offset ->
+                monthOffset = offset.coerceAtMost(MAX_MONTH_OFFSET)
+                selectedDay = null
+                showCalendar = false
+            },
+            onPickDay = { day ->
+                monthOffset = monthOffsetOf(day.year, day.month)
+                    .coerceAtMost(MAX_MONTH_OFFSET)
+                selectedDay = day
+                showCalendar = false
+            },
+            onDismiss = { showCalendar = false }
+        )
     }
 
     val groupedTransactions = remember(visibleTransactions) { visibleTransactions.groupBy { it.dayGroup } }
@@ -160,6 +194,13 @@ fun TransactionsScreen(
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
+                        .monthSwipe(
+                            monthOffset = monthOffset,
+                            onMonthOffsetChange = {
+                                monthOffset = it.coerceAtMost(MAX_MONTH_OFFSET)
+                                selectedDay = null
+                            }
+                        )
                         .padding(20.dp)
                 ) {
                     Row(
@@ -170,10 +211,14 @@ fun TransactionsScreen(
                         MonthSwitcher(
                             label = selectedMonthLabel,
                             monthOffset = monthOffset,
-                            onMonthOffsetChange = { monthOffset = it.coerceAtMost(MAX_MONTH_OFFSET) },
+                            onMonthOffsetChange = {
+                                monthOffset = it.coerceAtMost(MAX_MONTH_OFFSET)
+                                selectedDay = null
+                            },
                             iconSize = 22.dp,
                             fontSize = 16.sp,
-                            iconPadding = 2.dp
+                            iconPadding = 2.dp,
+                            onLabelClick = { showCalendar = true }
                         )
                     }
 
@@ -318,7 +363,37 @@ fun TransactionsScreen(
                     onClearAll = viewModel::resetTransactionFilter,
                     modifier = Modifier.padding(top = 8.dp)
                 )
-                if (transactionFilter.isActive) {
+                selectedDay?.let { day ->
+                    InputChip(
+                        selected = true,
+                        onClick = { selectedDay = null },
+                        label = { Text("Tanggal ${day.label()}", fontSize = 12.sp) },
+                        leadingIcon = {
+                            Icon(
+                                painter = painterResource(R.drawable.ic_calendar),
+                                contentDescription = null,
+                                modifier = Modifier.size(14.dp)
+                            )
+                        },
+                        trailingIcon = {
+                            Icon(
+                                painter = painterResource(R.drawable.ic_close),
+                                contentDescription = "Hapus filter tanggal",
+                                modifier = Modifier.size(14.dp)
+                            )
+                        },
+                        colors = InputChipDefaults.inputChipColors(
+                            selectedContainerColor = SelectedFill,
+                            selectedLabelColor = OnSelectedFill,
+                            selectedLeadingIconColor = OnSelectedFill,
+                            selectedTrailingIconColor = OnSelectedFill
+                        ),
+                        border = null,
+                        shape = RoundedCornerShape(8.dp),
+                        modifier = Modifier.padding(top = 8.dp)
+                    )
+                }
+                if (isListNarrowed) {
                     val matchNet = visibleTransactions.sumOf {
                         if (it.type == TransactionType.INCOME) it.amount else -it.amount
                     }
@@ -361,22 +436,33 @@ fun TransactionsScreen(
                                     .padding(24.dp),
                                 horizontalAlignment = Alignment.CenterHorizontally
                             ) {
-                                if (filteredTransactions.isNotEmpty() && transactionFilter.isActive) {
+                                if (filteredTransactions.isNotEmpty() && isListNarrowed) {
                                     Text(
-                                        text = "Tidak ada transaksi yang cocok",
+                                        text = if (selectedDay != null && !transactionFilter.isActive) {
+                                            "Tidak ada transaksi di tanggal ini"
+                                        } else {
+                                            "Tidak ada transaksi yang cocok"
+                                        },
                                         color = MaterialTheme.colorScheme.onSurface,
                                         fontSize = 15.sp,
                                         fontWeight = FontWeight.Bold
                                     )
                                     Spacer(modifier = Modifier.height(6.dp))
                                     Text(
-                                        text = "Coba kata kunci lain atau ubah filter.",
+                                        text = if (selectedDay != null && !transactionFilter.isActive) {
+                                            "Pilih tanggal lain dari kalender atau tampilkan sebulan penuh."
+                                        } else {
+                                            "Coba kata kunci lain atau ubah filter."
+                                        },
                                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                                         fontSize = 13.sp
                                     )
                                     Spacer(modifier = Modifier.height(12.dp))
                                     OutlinedButton(
-                                        onClick = viewModel::resetTransactionFilter,
+                                        onClick = {
+                                            viewModel.resetTransactionFilter()
+                                            selectedDay = null
+                                        },
                                         shape = RoundedCornerShape(12.dp)
                                     ) {
                                         Text("Reset filter", color = MaterialTheme.colorScheme.onSurface, fontWeight = FontWeight.Bold)

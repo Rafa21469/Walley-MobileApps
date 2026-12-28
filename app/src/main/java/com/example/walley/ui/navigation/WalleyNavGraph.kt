@@ -2,8 +2,7 @@ package com.example.walley.ui.navigation
 
 import android.app.Activity
 import androidx.compose.animation.*
-import androidx.compose.animation.core.FastOutLinearInEasing
-import androidx.compose.animation.core.LinearOutSlowInEasing
+import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.background
@@ -15,7 +14,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -68,11 +67,75 @@ import com.example.walley.ui.screens.transactions.TransactionsViewModel
 import com.example.walley.ui.theme.*
 import kotlinx.coroutines.launch
 
-private fun tabEnter(): EnterTransition =
-    fadeIn(animationSpec = tween(durationMillis = 200, delayMillis = 60, easing = LinearOutSlowInEasing))
+private fun tabIndexOf(route: String?): Int =
+    bottomNavScreens.indexOfFirst { it.route == route }
 
-private fun tabExit(): ExitTransition =
-    fadeOut(animationSpec = tween(durationMillis = 90, easing = FastOutLinearInEasing))
+private fun isVerticalSheetRoute(route: String?): Boolean =
+    route == Screen.AddTransaction.route || route == Screen.ReviewTransaction.route
+
+private fun AnimatedContentTransitionScope<NavBackStackEntry>.tabEnter(): EnterTransition {
+    val fromRoute = initialState.destination.route
+    val fromIdx = tabIndexOf(fromRoute)
+    val toIdx = tabIndexOf(targetState.destination.route)
+    return when {
+        fromIdx >= 0 && toIdx >= 0 -> {
+            val dir = if (toIdx >= fromIdx) 1 else -1
+            fadeIn(tween(220, easing = FastOutSlowInEasing)) +
+                slideInHorizontally(tween(240, easing = FastOutSlowInEasing)) { (it * 0.06f * dir).toInt() }
+        }
+        isVerticalSheetRoute(fromRoute) -> {
+            fadeIn(tween(260, easing = FastOutSlowInEasing), initialAlpha = 0.88f)
+        }
+        else -> {
+            slideInHorizontally(tween(260, easing = FastOutSlowInEasing)) { -(it * 0.18f).toInt() } +
+                fadeIn(tween(260, easing = FastOutSlowInEasing), initialAlpha = 0.75f)
+        }
+    }
+}
+
+private fun AnimatedContentTransitionScope<NavBackStackEntry>.tabExit(): ExitTransition {
+    val toRoute = targetState.destination.route
+    val fromIdx = tabIndexOf(initialState.destination.route)
+    val toIdx = tabIndexOf(toRoute)
+    return when {
+        fromIdx >= 0 && toIdx >= 0 -> {
+            val dir = if (toIdx >= fromIdx) -1 else 1
+            fadeOut(tween(180, easing = FastOutSlowInEasing)) +
+                slideOutHorizontally(tween(220, easing = FastOutSlowInEasing)) { (it * 0.06f * dir).toInt() }
+        }
+        isVerticalSheetRoute(toRoute) -> {
+            fadeOut(tween(280, easing = FastOutSlowInEasing), targetAlpha = 0.88f)
+        }
+        else -> {
+            slideOutHorizontally(tween(280, easing = FastOutSlowInEasing)) { -(it * 0.18f).toInt() } +
+                fadeOut(tween(280, easing = FastOutSlowInEasing), targetAlpha = 0.75f)
+        }
+    }
+}
+
+private fun pushEnter(): EnterTransition =
+    slideInHorizontally(tween(280, easing = FastOutSlowInEasing)) { it } +
+        fadeIn(tween(220, easing = FastOutSlowInEasing))
+
+private fun pushExit(): ExitTransition =
+    slideOutHorizontally(tween(280, easing = FastOutSlowInEasing)) { -(it * 0.18f).toInt() } +
+        fadeOut(tween(280, easing = FastOutSlowInEasing), targetAlpha = 0.75f)
+
+private fun pushPopEnter(): EnterTransition =
+    slideInHorizontally(tween(260, easing = FastOutSlowInEasing)) { -(it * 0.18f).toInt() } +
+        fadeIn(tween(260, easing = FastOutSlowInEasing), initialAlpha = 0.75f)
+
+private fun pushPopExit(): ExitTransition =
+    slideOutHorizontally(tween(260, easing = FastOutSlowInEasing)) { it } +
+        fadeOut(tween(220, easing = FastOutSlowInEasing))
+
+private fun sheetEnter(): EnterTransition =
+    slideInVertically(tween(300, easing = FastOutSlowInEasing)) { it } +
+        fadeIn(tween(220, easing = FastOutSlowInEasing))
+
+private fun sheetPopExit(): ExitTransition =
+    slideOutVertically(tween(260, easing = FastOutSlowInEasing)) { it } +
+        fadeOut(tween(200, easing = FastOutSlowInEasing))
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -99,8 +162,8 @@ fun WalleyMainApp() {
     val isDarkMode = savedDarkMode ?: systemDarkTheme
     val view = LocalView.current
     if (!view.isInEditMode) {
-        SideEffect {
-            val window = (view.context as? Activity)?.window ?: return@SideEffect
+        LaunchedEffect(view, isDarkMode) {
+            val window = (view.context as? Activity)?.window ?: return@LaunchedEffect
             val insets = WindowCompat.getInsetsController(window, view)
             insets.isAppearanceLightStatusBars = !isDarkMode
             insets.isAppearanceLightNavigationBars = !isDarkMode
@@ -116,98 +179,25 @@ fun WalleyMainApp() {
 
     val isBottomBarVisible = bottomNavScreens.any { it.route == currentRoute }
 
+    val compactBar = LocalConfiguration.current.screenWidthDp < 360
+    val capsulePadding = if (compactBar) 4.dp else 5.dp
+    val tabBarHeight = if (compactBar) 48.dp else 54.dp
+    val fabSize = tabBarHeight + capsulePadding * 2
+    // Ruang bawah khusus 4 halaman tab (6dp atas + tinggi kapsul + 12dp bawah) agar konten tetap berhenti
+    // di atas bottom bar, sementara halaman detail tidak ikut relayout saat bottom bar keluar/masuk.
+    val tabBottomClearance = fabSize + 18.dp
+
     WalleyTheme(darkTheme = isDarkMode) {
         Scaffold(
-            containerColor = MaterialTheme.colorScheme.background,
-            bottomBar = {
-                if (isBottomBarVisible) {
-                    // Tab bar melayang: kapsul bulat dengan jarak dari tepi layar. Konten berhenti di atasnya
-                    // (tidak menembus ke belakang), jadi tulisan transaksi tidak bertabrakan dengan ikon.
-                    // Di atasnya ada pudar halus, supaya transaksi paling bawah menghilang pelan, tidak terpotong lurus.
-                    val fadeColor = MaterialTheme.colorScheme.background
-                    // HP layar sempit: jarak dan tombol tambah sedikit diperkecil supaya label tab tetap muat.
-                    val compactBar = LocalConfiguration.current.screenWidthDp < 360
-                    Box(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .drawBehind {
-                                val fadePx = 24.dp.toPx()
-                                drawRect(
-                                    brush = Brush.verticalGradient(
-                                        colors = listOf(Color.Transparent, fadeColor),
-                                        startY = -fadePx,
-                                        endY = 0f
-                                    ),
-                                    topLeft = Offset(0f, -fadePx),
-                                    size = Size(size.width, fadePx)
-                                )
-                            }
-                            .navigationBarsPadding()
-                            .padding(
-                                start = if (compactBar) 12.dp else 16.dp,
-                                end = if (compactBar) 12.dp else 16.dp,
-                                top = 6.dp,
-                                bottom = 12.dp
-                            )
-                    ) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                    Surface(
-                        color = WalleyCardWhite,
-                        shape = RoundedCornerShape(32.dp),
-                        border = BorderStroke(1.dp, WalleyCardBorder),
-                        shadowElevation = if (isWalleyDark) 0.dp else 6.dp,
-                        modifier = Modifier.weight(1f)
-                    ) {
-                        SlidingTabBar(
-                            tabs = bottomNavScreens.map { SlidingTab(it.title ?: "", it.iconRes ?: R.drawable.ic_receipt) },
-                            selectedIndex = bottomNavScreens.indexOfFirst { it.route == currentRoute },
-                            onSelect = { index ->
-                                navController.navigate(bottomNavScreens[index].route) {
-                                    popUpTo(navController.graph.findStartDestination().id) {
-                                        saveState = true
-                                    }
-                                    launchSingleTop = true
-                                    restoreState = true
-                                }
-                            },
-                            indicatorColor = if (isWalleyDark) Color.White.copy(alpha = 0.12f) else WalleyDarkNavy,
-                            selectedIconColor = WalleyCyan,
-                            selectedTextColor = if (isWalleyDark) MaterialTheme.colorScheme.onSurface else Color.White,
-                            unselectedColor = MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.padding(5.dp)
-                        )
-                    }
-                    Spacer(modifier = Modifier.width(if (compactBar) 8.dp else 10.dp))
-                    // Tombol tambah transaksi: bulatan terpisah di samping kapsul, jadi tidak pernah
-                    // menutupi nominal di daftar. Tampil di semua tab supaya lebar kapsul tidak berubah
-                    // saat pindah tab (kapsul penanda tetap meluncur mulus).
-                    Surface(
-                        onClick = { navController.navigate(Screen.AddTransaction.route) },
-                        shape = CircleShape,
-                        color = FabFill,
-                        shadowElevation = if (isWalleyDark) 0.dp else 6.dp,
-                        modifier = Modifier
-                            .size(if (compactBar) 56.dp else 64.dp)
-                            .semantics { contentDescription = "Tambah Transaksi" }
-                    ) {
-                        Box(contentAlignment = Alignment.Center) {
-                            Icon(
-                                painter = painterResource(R.drawable.ic_plus),
-                                contentDescription = null,
-                                tint = InkFixed,
-                                modifier = Modifier.size(26.dp)
-                            )
-                        }
-                    }
-                    }
-                    }
-                }
-            }
+            containerColor = MaterialTheme.colorScheme.background
         ) { innerPadding ->
+            Box(modifier = Modifier.fillMaxSize()) {
             NavHost(
                 navController = navController,
                 startDestination = startDestination,
-                modifier = Modifier.padding(innerPadding)
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(innerPadding)
                     // Jarak status bar (atas) dan tombol navigasi HP (bawah) sudah diberikan di sini; tandai
                     // terpakai supaya Scaffold di tiap halaman tidak menambahkannya lagi (ruang kosong ganda).
                     .consumeWindowInsets(innerPadding)
@@ -219,19 +209,21 @@ fun WalleyMainApp() {
                     popEnterTransition = { tabEnter() },
                     popExitTransition = { tabExit() }
                 ) {
-                    TransactionsScreen(
-                        viewModel = transactionsViewModel,
-                        skipInitialPermissionDialog = justCompletedOnboarding,
-                        onNavigateToAddTransaction = {
-                            navController.navigate(Screen.AddTransaction.route)
-                        },
-                        onNavigateToReviewTransaction = { txId ->
-                            navController.navigate(Screen.ReviewTransaction.createRoute(txId))
-                        },
-                        onNavigateToAppSources = {
-                            navController.navigate(Screen.AppSources.route)
-                        }
-                    )
+                    Box(modifier = Modifier.fillMaxSize().padding(bottom = tabBottomClearance)) {
+                        TransactionsScreen(
+                            viewModel = transactionsViewModel,
+                            skipInitialPermissionDialog = justCompletedOnboarding,
+                            onNavigateToAddTransaction = {
+                                navController.navigate(Screen.AddTransaction.route)
+                            },
+                            onNavigateToReviewTransaction = { txId ->
+                                navController.navigate(Screen.ReviewTransaction.createRoute(txId))
+                            },
+                            onNavigateToAppSources = {
+                                navController.navigate(Screen.AppSources.route)
+                            }
+                        )
+                    }
                 }
 
                 composable(
@@ -241,18 +233,20 @@ fun WalleyMainApp() {
                     popEnterTransition = { tabEnter() },
                     popExitTransition = { tabExit() }
                 ) {
-                    SummaryScreen(
-                        viewModel = transactionsViewModel,
-                        onNavigateToBudget = {
-                            navController.navigate(Screen.Budget.route) {
-                                popUpTo(navController.graph.findStartDestination().id) {
-                                    saveState = true
+                    Box(modifier = Modifier.fillMaxSize().padding(bottom = tabBottomClearance)) {
+                        SummaryScreen(
+                            viewModel = transactionsViewModel,
+                            onNavigateToBudget = {
+                                navController.navigate(Screen.Budget.route) {
+                                    popUpTo(navController.graph.findStartDestination().id) {
+                                        saveState = true
+                                    }
+                                    launchSingleTop = true
+                                    restoreState = true
                                 }
-                                launchSingleTop = true
-                                restoreState = true
                             }
-                        }
-                    )
+                        )
+                    }
                 }
 
                 composable(
@@ -262,10 +256,12 @@ fun WalleyMainApp() {
                     popEnterTransition = { tabEnter() },
                     popExitTransition = { tabExit() }
                 ) {
-                    BudgetScreen(
-                        viewModel = transactionsViewModel,
-                        onOpenHistory = { navController.navigate(Screen.BudgetHistory.route) }
-                    )
+                    Box(modifier = Modifier.fillMaxSize().padding(bottom = tabBottomClearance)) {
+                        BudgetScreen(
+                            viewModel = transactionsViewModel,
+                            onOpenHistory = { navController.navigate(Screen.BudgetHistory.route) }
+                        )
+                    }
                 }
 
                 composable(
@@ -275,27 +271,29 @@ fun WalleyMainApp() {
                     popEnterTransition = { tabEnter() },
                     popExitTransition = { tabExit() }
                 ) {
-                    MoreScreen(
-                        displayName = authState.user?.displayName,
-                        email = authState.user?.email,
-                        isDarkMode = isDarkMode,
-                        onDarkModeChange = {
-                            savedDarkMode = it
-                            appPreferences.setDarkModePreference(it)
-                        },
-                        onOpenSettings = { navController.navigate(Screen.AppSources.route) },
-                        onOpenExport = { navController.navigate(Screen.Export.route) },
-                        onOpenHelp = { showHelpDialog = true },
-                        onLogout = { pendingLogoutNavigateToOnboarding = true }
-                    )
+                    Box(modifier = Modifier.fillMaxSize().padding(bottom = tabBottomClearance)) {
+                        MoreScreen(
+                            displayName = authState.user?.displayName,
+                            email = authState.user?.email,
+                            isDarkMode = isDarkMode,
+                            onDarkModeChange = {
+                                savedDarkMode = it
+                                appPreferences.setDarkModePreference(it)
+                            },
+                            onOpenSettings = { navController.navigate(Screen.AppSources.route) },
+                            onOpenExport = { navController.navigate(Screen.Export.route) },
+                            onOpenHelp = { showHelpDialog = true },
+                            onLogout = { pendingLogoutNavigateToOnboarding = true }
+                        )
+                    }
                 }
 
                 composable(
                     route = Screen.BudgetHistory.route,
-                    enterTransition = { slideInHorizontally(initialOffsetX = { it }, animationSpec = tween(300)) + fadeIn() },
-                    exitTransition = { slideOutHorizontally(targetOffsetX = { it }, animationSpec = tween(300)) + fadeOut() },
-                    popEnterTransition = { fadeIn(animationSpec = tween(300)) },
-                    popExitTransition = { slideOutHorizontally(targetOffsetX = { it }, animationSpec = tween(300)) + fadeOut() }
+                    enterTransition = { pushEnter() },
+                    exitTransition = { pushExit() },
+                    popEnterTransition = { pushPopEnter() },
+                    popExitTransition = { pushPopExit() }
                 ) {
                     BudgetHistoryScreen(
                         viewModel = transactionsViewModel,
@@ -304,36 +302,24 @@ fun WalleyMainApp() {
                 }
 
                 composable(
-
                     route = Screen.Export.route,
-
-                    enterTransition = { slideInHorizontally(initialOffsetX = { it }, animationSpec = tween(300)) + fadeIn() },
-
-                    exitTransition = { slideOutHorizontally(targetOffsetX = { it }, animationSpec = tween(300)) + fadeOut() },
-
-                    popEnterTransition = { fadeIn(animationSpec = tween(300)) },
-
-                    popExitTransition = { slideOutHorizontally(targetOffsetX = { it }, animationSpec = tween(300)) + fadeOut() }
-
+                    enterTransition = { pushEnter() },
+                    exitTransition = { pushExit() },
+                    popEnterTransition = { pushPopEnter() },
+                    popExitTransition = { pushPopExit() }
                 ) {
-
                     ExportScreen(
-
                         viewModel = transactionsViewModel,
-
                         onBack = { navController.popBackStack() }
-
                     )
-
                 }
-
 
                 composable(
                     route = Screen.ReviewTransaction.route,
-                    enterTransition = { slideInVertically(initialOffsetY = { it }, animationSpec = tween(350)) + fadeIn() },
-                    exitTransition = { slideOutVertically(targetOffsetY = { it }, animationSpec = tween(350)) + fadeOut() },
-                    popEnterTransition = { fadeIn(animationSpec = tween(300)) },
-                    popExitTransition = { slideOutVertically(targetOffsetY = { it }, animationSpec = tween(350)) + fadeOut() }
+                    enterTransition = { sheetEnter() },
+                    exitTransition = { fadeOut(tween(240, easing = FastOutSlowInEasing)) },
+                    popEnterTransition = { fadeIn(tween(240, easing = FastOutSlowInEasing)) },
+                    popExitTransition = { sheetPopExit() }
                 ) { backStackEntry: NavBackStackEntry ->
                     val txId = backStackEntry.arguments?.getString("transactionId") ?: ""
                     ReviewTransactionScreen(
@@ -346,10 +332,10 @@ fun WalleyMainApp() {
 
                 composable(
                     route = Screen.AddTransaction.route,
-                    enterTransition = { slideInVertically(initialOffsetY = { it }, animationSpec = tween(350)) + scaleIn(initialScale = 0.9f) },
-                    exitTransition = { slideOutVertically(targetOffsetY = { it }, animationSpec = tween(350)) + scaleOut(targetScale = 0.9f) },
-                    popEnterTransition = { fadeIn(animationSpec = tween(300)) },
-                    popExitTransition = { slideOutVertically(targetOffsetY = { it }, animationSpec = tween(350)) + scaleOut(targetScale = 0.9f) }
+                    enterTransition = { sheetEnter() },
+                    exitTransition = { fadeOut(tween(240, easing = FastOutSlowInEasing)) },
+                    popEnterTransition = { fadeIn(tween(240, easing = FastOutSlowInEasing)) },
+                    popExitTransition = { sheetPopExit() }
                 ) {
                     AddTransactionScreen(
                         onBack = { navController.popBackStack() },
@@ -369,10 +355,10 @@ fun WalleyMainApp() {
 
                 composable(
                     route = Screen.AppSources.route,
-                    enterTransition = { slideInHorizontally(initialOffsetX = { it }, animationSpec = tween(300)) + fadeIn() },
-                    exitTransition = { slideOutHorizontally(targetOffsetX = { it }, animationSpec = tween(300)) + fadeOut() },
-                    popEnterTransition = { fadeIn(animationSpec = tween(300)) },
-                    popExitTransition = { slideOutHorizontally(targetOffsetX = { it }, animationSpec = tween(300)) + fadeOut() }
+                    enterTransition = { pushEnter() },
+                    exitTransition = { pushExit() },
+                    popEnterTransition = { pushPopEnter() },
+                    popExitTransition = { pushPopExit() }
                 ) {
                     AppSourcesScreen(
                         authState = authState,
@@ -386,10 +372,10 @@ fun WalleyMainApp() {
 
                 composable(
                     route = Screen.Onboarding.route,
-                    enterTransition = { fadeIn(animationSpec = tween(400)) },
-                    exitTransition = { fadeOut(animationSpec = tween(400)) },
-                    popEnterTransition = { fadeIn(animationSpec = tween(400)) },
-                    popExitTransition = { fadeOut(animationSpec = tween(400)) }
+                    enterTransition = { fadeIn(animationSpec = tween(320, easing = FastOutSlowInEasing)) },
+                    exitTransition = { fadeOut(animationSpec = tween(260, easing = FastOutSlowInEasing)) },
+                    popEnterTransition = { fadeIn(animationSpec = tween(320, easing = FastOutSlowInEasing)) },
+                    popExitTransition = { fadeOut(animationSpec = tween(260, easing = FastOutSlowInEasing)) }
                 ) {
                     OnboardingScreen(
                         authState = authState,
@@ -409,6 +395,96 @@ fun WalleyMainApp() {
                         }
                     )
                 }
+            }
+
+            // Tab bar melayang sebagai overlay dengan animasi sendiri, jadi NavHost tidak pernah
+            // berubah tinggi / relayout di tengah transisi saat buka atau tutup halaman detail.
+            val fadeColor = MaterialTheme.colorScheme.background
+            AnimatedVisibility(
+                visible = isBottomBarVisible,
+                enter = fadeIn(tween(200, easing = FastOutSlowInEasing)) +
+                    slideInVertically(tween(240, easing = FastOutSlowInEasing)) { it / 2 },
+                exit = fadeOut(tween(150, easing = FastOutSlowInEasing)) +
+                    slideOutVertically(tween(200, easing = FastOutSlowInEasing)) { it / 2 },
+                modifier = Modifier.align(Alignment.BottomCenter)
+            ) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .background(fadeColor)
+                        .drawBehind {
+                            val fadePx = 24.dp.toPx()
+                            drawRect(
+                                brush = Brush.verticalGradient(
+                                    colors = listOf(Color.Transparent, fadeColor),
+                                    startY = -fadePx,
+                                    endY = 0f
+                                ),
+                                topLeft = Offset(0f, -fadePx),
+                                size = Size(size.width, fadePx)
+                            )
+                        }
+                        .navigationBarsPadding()
+                        .padding(
+                            start = if (compactBar) 12.dp else 16.dp,
+                            end = if (compactBar) 12.dp else 16.dp,
+                            top = 6.dp,
+                            bottom = 12.dp
+                        )
+                ) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Surface(
+                            color = WalleyCardWhite,
+                            shape = CircleShape,
+                            border = BorderStroke(1.dp, WalleyCardBorder),
+                            shadowElevation = if (isWalleyDark) 0.dp else 6.dp,
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            SlidingTabBar(
+                                tabs = bottomNavScreens.map { SlidingTab(it.title ?: "", it.iconRes ?: R.drawable.ic_receipt) },
+                                selectedIndex = bottomNavScreens.indexOfFirst { it.route == currentRoute },
+                                onSelect = { index ->
+                                    navController.navigate(bottomNavScreens[index].route) {
+                                        popUpTo(navController.graph.findStartDestination().id) {
+                                            saveState = true
+                                        }
+                                        launchSingleTop = true
+                                        restoreState = true
+                                    }
+                                },
+                                indicatorColor = if (isWalleyDark) Color.White.copy(alpha = 0.12f) else WalleyDarkNavy,
+                                selectedIconColor = WalleyCyan,
+                                selectedTextColor = if (isWalleyDark) MaterialTheme.colorScheme.onSurface else Color.White,
+                                unselectedColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.padding(capsulePadding),
+                                barHeight = tabBarHeight
+                            )
+                        }
+                        Spacer(modifier = Modifier.width(if (compactBar) 8.dp else 12.dp))
+                        // Tombol tambah transaksi: bulatan terpisah di samping kapsul, jadi tidak pernah
+                        // menutupi nominal di daftar. Tampil di semua tab supaya lebar kapsul tidak berubah
+                        // saat pindah tab (kapsul penanda tetap meluncur mulus).
+                        Surface(
+                            onClick = { navController.navigate(Screen.AddTransaction.route) },
+                            shape = CircleShape,
+                            color = FabFill,
+                            shadowElevation = if (isWalleyDark) 0.dp else 6.dp,
+                            modifier = Modifier
+                                .size(fabSize)
+                                .semantics { contentDescription = "Tambah Transaksi" }
+                        ) {
+                            Box(contentAlignment = Alignment.Center) {
+                                Icon(
+                                    painter = painterResource(R.drawable.ic_plus),
+                                    contentDescription = null,
+                                    tint = InkFixed,
+                                    modifier = Modifier.size(if (compactBar) 24.dp else 26.dp)
+                                )
+                            }
+                        }
+                    }
+                }
+            }
             }
         }
     }
