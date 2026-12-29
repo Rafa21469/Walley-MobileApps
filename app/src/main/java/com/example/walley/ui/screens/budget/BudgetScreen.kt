@@ -9,6 +9,7 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.foundation.text.TextAutoSize
@@ -155,28 +156,37 @@ fun BudgetScreen(
         ActivityResultContracts.RequestPermission()
     ) { /* Ditolak atau diizinkan: batas tetap tersimpan, notifikasi hanya dikirim jika diizinkan. */ }
 
+    val listState = rememberLazyListState()
+    val isScrolled by remember { derivedStateOf { listState.canScrollBackward } }
+
     Scaffold(
         containerColor = MaterialTheme.colorScheme.background,
         topBar = {
-            TopAppBar(
-                title = {
-                    Column {
-                        Text("Anggaran Bulanan", color = MaterialTheme.colorScheme.onBackground, fontSize = 18.sp, fontWeight = FontWeight.Bold)
-                        Text(monthLabel, color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 12.sp, lineHeight = 16.sp)
-                    }
-                },
-                actions = {
-                    // Setelah ada batas, kartu kosong hilang; tombol ini tetap memberi jalan untuk mengubahnya.
-                    if (budgetLimits.hasAnyLimit) {
-                        EditBudgetButton(onClick = { showBudgetDialog = true })
-                        Spacer(modifier = Modifier.width(12.dp))
-                    }
-                },
-                colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.background)
-            )
+            Column {
+                TopAppBar(
+                    title = {
+                        Column {
+                            Text("Anggaran Bulanan", color = MaterialTheme.colorScheme.onBackground, fontSize = 18.sp, fontWeight = FontWeight.Bold)
+                            Text(monthLabel, color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 12.sp, lineHeight = 16.sp)
+                        }
+                    },
+                    actions = {
+                        // Setelah ada batas, kartu kosong hilang; tombol ini tetap memberi jalan untuk mengubahnya.
+                        if (budgetLimits.hasAnyLimit) {
+                            EditBudgetButton(onClick = { showBudgetDialog = true })
+                            Spacer(modifier = Modifier.width(12.dp))
+                        }
+                    },
+                    colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.background)
+                )
+                if (isScrolled) {
+                    HorizontalDivider(color = WalleyCardBorder, thickness = 1.dp)
+                }
+            }
         }
     ) { paddingValues ->
         LazyColumn(
+            state = listState,
             modifier = Modifier
                 .fillMaxSize()
                 .padding(paddingValues)
@@ -452,7 +462,7 @@ internal fun ForecastCard(forecast: ForecastResult, nowMillis: Long) {
     val projected = forecast.projected
 
     WalleyBorderCard {
-        Row(modifier = Modifier.padding(16.dp), verticalAlignment = Alignment.Top) {
+        Row(modifier = Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
             IconTile(R.drawable.ic_calendar, "Perkiraan akhir bulan", tileBg, tileFg)
             Spacer(modifier = Modifier.width(12.dp))
             Column(modifier = Modifier.weight(1f)) {
@@ -460,6 +470,7 @@ internal fun ForecastCard(forecast: ForecastResult, nowMillis: Long) {
                 Spacer(modifier = Modifier.height(2.dp))
                 if (projected == null) {
                     Text("Belum cukup data", color = TextDarkSecondary, fontSize = 15.sp, lineHeight = 20.sp, fontWeight = FontWeight.SemiBold)
+                    Spacer(modifier = Modifier.height(2.dp))
                     Text(
                         "Muncul setelah ${BudgetForecast.MIN_TRACKED_DAYS} hari pencatatan",
                         color = TextDarkMuted,
@@ -474,6 +485,7 @@ internal fun ForecastCard(forecast: ForecastResult, nowMillis: Long) {
                         lineHeight = 22.sp,
                         fontWeight = FontWeight.Bold
                     )
+                    Spacer(modifier = Modifier.height(3.dp))
                     val (message, color) = when (forecast.outlook) {
                         ForecastOutlook.PROJECTED_OVER ->
                             "Lebih ${rupiahKept(BudgetForecast.roundForDisplay(projected - forecast.limit))} dari batas" to BadgeReviewText
@@ -482,7 +494,7 @@ internal fun ForecastCard(forecast: ForecastResult, nowMillis: Long) {
                     }
                     Text(message, color = color, fontSize = 12.sp, lineHeight = 16.sp, fontWeight = FontWeight.Medium)
 
-                    Spacer(modifier = Modifier.height(8.dp))
+                    Spacer(modifier = Modifier.height(6.dp))
                     val note = buildString {
                         append("Dari rata-rata pengeluaran sejak ${startDateLabel(nowMillis, forecast.startDay)}.")
                         if (forecast.oneOffCount > 0) {
@@ -521,8 +533,8 @@ internal fun CategoryBudgetRow(item: CategoryBudget) {
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(horizontal = 16.dp, vertical = 14.dp),
-        verticalAlignment = Alignment.Top
+            .padding(16.dp),
+        verticalAlignment = Alignment.CenterVertically
     ) {
         IconTile(categoryIconFor(item.categoryName), item.categoryName, IconTileCyan, IconTileTint)
         Spacer(modifier = Modifier.width(12.dp))
@@ -562,7 +574,7 @@ internal fun CategoryBudgetRow(item: CategoryBudget) {
                 )
             }
 
-            Spacer(modifier = Modifier.height(2.dp))
+            Spacer(modifier = Modifier.height(4.dp))
 
             FlowRow(
                 modifier = Modifier.fillMaxWidth(),
@@ -663,7 +675,7 @@ private fun WalleyBorderCard(content: @Composable () -> Unit) {
 private fun BudgetEmptyCard(title: String, message: String, onSetup: (() -> Unit)?) {
     WalleyBorderCard {
         Column(modifier = Modifier.padding(16.dp)) {
-            Row(verticalAlignment = Alignment.Top) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
                 IconTile(R.drawable.ic_settings, title, IconTileCyan, IconTileTint)
                 Spacer(modifier = Modifier.width(12.dp))
                 Column(modifier = Modifier.weight(1f)) {
