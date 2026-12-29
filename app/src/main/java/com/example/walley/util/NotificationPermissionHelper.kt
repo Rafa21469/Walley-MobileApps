@@ -13,6 +13,10 @@ import android.service.notification.NotificationListenerService
 import android.util.Log
 import androidx.core.content.ContextCompat
 import com.example.walley.service.WalleyNotificationListenerService
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.withContext
 
 object NotificationPermissionHelper {
 
@@ -43,42 +47,94 @@ object NotificationPermissionHelper {
     }
 
     /**
-     * Memaksa sistem Android (khususnya perangkat seperti Samsung One UI) menyambungkan ulang
-     * NotificationListenerService yang sempat terputus tanpa perlu restart HP, dengan me-refresh
-     * status komponen service secara singkat lalu memanggil requestRebind.
-     *
-     * Tidak menjalankan proses latar belakang dan tidak mencabut izin akses notifikasi.
+     * Memastikan komponen WalleyNotificationListenerService tidak pernah tertinggal dalam
+     * status nonaktif jika aplikasi sempat berhenti mendadak saat refresh komponen.
      */
-    fun reconnectNotificationListener(context: Context, forceToggle: Boolean = false) {
-        if (!isNotificationAccessGranted(context)) return
-        if (!forceToggle && WalleyNotificationListenerService.isListenerConnected.value) return
-
-        val now = System.currentTimeMillis()
-        if (!forceToggle && now - lastAutoReconnectAtMs < AUTO_RECONNECT_COOLDOWN_MS) return
-        lastAutoReconnectAtMs = now
-
+    fun ensureNotificationListenerComponentEnabled(context: Context) {
         val appContext = context.applicationContext
         val pm = appContext.packageManager
         val componentName = ComponentName(appContext, WalleyNotificationListenerService::class.java)
         runCatching {
-            try {
-                pm.setComponentEnabledSetting(
-                    componentName,
-                    PackageManager.COMPONENT_ENABLED_STATE_DISABLED,
-                    PackageManager.DONT_KILL_APP
-                )
-            } finally {
+            val state = pm.getComponentEnabledSetting(componentName)
+            if (state == PackageManager.COMPONENT_ENABLED_STATE_DISABLED) {
                 pm.setComponentEnabledSetting(
                     componentName,
                     PackageManager.COMPONENT_ENABLED_STATE_ENABLED,
                     PackageManager.DONT_KILL_APP
                 )
             }
+        }
+    }
+
+    /**
+     * Menyambungkan ulang NotificationListenerService yang sempat terputus di perangkat seperti
+     * Samsung One UI tanpa perlu restart HP.
+     *
+     * Mencoba requestRebind terlebih dahulu, lalu bila belum terhubung melakukan toggle komponen
+     * DISABLED -> jeda singkat -> ENABLED di dalam NonCancellable (dijamin kembali aktif),
+     * lalu menunggu konfirmasi onListenerConnected hingga ~2 detik.
+     *
+     * @return true jika layanan sudah terhubung setelah upaya ini, false jika sistem masih belum menyambungkan.
+     */
+    suspend fun reconnectNotificationListener(
+        context: Context,
+        forceToggle: Boolean = false
+    ): Boolean = withContext(Dispatchers.IO) {
+        if (!isNotificationAccessGranted(context)) return@withContext false
+        if (!forceToggle && WalleyNotificationListenerService.isListenerConnected.value) return@withContext true
+
+        val now = System.currentTimeMillis()
+        if (!forceToggle && now - lastAutoReconnectAtMs < AUTO_RECONNECT_COOLDOWN_MS) {
+            return@withContext WalleyNotificationListenerService.isListenerConnected.value
+        }
+        lastAutoReconnectAtMs = now
+
+        val appContext = context.applicationContext
+        val pm = appContext.packageManager
+        val componentName = ComponentName(appContext, WalleyNotificationListenerService::class.java)
+
+        // Langkah 1: coba requestRebind ringan dulu.
+        runCatching { NotificationListenerService.requestRebind(componentName) }
+        if (waitUntilConnected(timeoutMs = 600L)) return@withContext true
+
+        // Langkah 2: refresh komponen dengan jeda agar PackageManager & NotificationManagerService
+        // sempat memproses perubahan status, selalu dikembalikan ke ENABLED lewat NonCancellable.
+        runCatching {
+            withContext(NonCancellable) {
+                try {
+                    pm.setComponentEnabledSetting(
+                        componentName,
+                        PackageManager.COMPONENT_ENABLED_STATE_DISABLED,
+                        PackageManager.DONT_KILL_APP
+                    )
+                    delay(300L)
+                } finally {
+                    pm.setComponentEnabledSetting(
+                        componentName,
+                        PackageManager.COMPONENT_ENABLED_STATE_ENABLED,
+                        PackageManager.DONT_KILL_APP
+                    )
+                }
+            }
+            delay(250L)
             NotificationListenerService.requestRebind(componentName)
             Log.d("WalleyService", "Refresh komponen NotificationListenerService dijalankan (force=$forceToggle)")
         }.onFailure { error ->
             Log.w("WalleyService", "Gagal menyambungkan ulang NotificationListenerService: ${error.message}")
         }
+
+        waitUntilConnected(timeoutMs = 2_000L)
+    }
+
+    private suspend fun waitUntilConnected(timeoutMs: Long): Boolean {
+        val stepMs = 150L
+        var waited = 0L
+        while (waited < timeoutMs) {
+            if (WalleyNotificationListenerService.isListenerConnected.value) return true
+            delay(stepMs)
+            waited += stepMs
+        }
+        return WalleyNotificationListenerService.isListenerConnected.value
     }
 
     /**
