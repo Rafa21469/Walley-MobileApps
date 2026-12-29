@@ -10,7 +10,6 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
-import kotlinx.coroutines.launch
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -18,6 +17,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -60,15 +60,6 @@ fun AppSourcesScreen(
         mutableStateOf(NotificationPermissionHelper.isIgnoringBatteryOptimizations(context))
     }
     val isListenerConnected by WalleyNotificationListenerService.isListenerConnected.collectAsState()
-    val scope = rememberCoroutineScope()
-    var isReconnecting by remember { mutableStateOf(false) }
-    var reconnectFailed by remember { mutableStateOf(false) }
-
-    LaunchedEffect(hasNotificationAccess, isListenerConnected) {
-        if (!hasNotificationAccess || isListenerConnected) {
-            reconnectFailed = false
-        }
-    }
 
     DisposableEffect(lifecycleOwner, context) {
         val observer = LifecycleEventObserver { _, event ->
@@ -163,25 +154,9 @@ fun AppSourcesScreen(
                 BackgroundReliabilityCard(
                     hasNotificationAccess = hasNotificationAccess,
                     isListenerConnected = isListenerConnected,
-                    isReconnecting = isReconnecting,
-                    reconnectFailed = reconnectFailed,
                     isBatteryUnrestricted = isBatteryUnrestricted,
                     onOpenNotificationSettings = {
                         NotificationPermissionHelper.openNotificationAccessSettings(context)
-                    },
-                    onReconnectListener = {
-                        if (!isReconnecting) {
-                            scope.launch {
-                                isReconnecting = true
-                                reconnectFailed = false
-                                val connected = NotificationPermissionHelper.reconnectNotificationListener(
-                                    context,
-                                    forceToggle = true
-                                )
-                                isReconnecting = false
-                                reconnectFailed = !connected
-                            }
-                        }
                     },
                     onOpenBatterySettings = {
                         NotificationPermissionHelper.openBatteryOptimizationSettings(context)
@@ -477,16 +452,21 @@ private fun AccountSyncCard(
                             text = user.displayName ?: "Akun Google",
                             color = TextDarkPrimary,
                             fontSize = 15.sp,
-                            fontWeight = FontWeight.Bold
+                            fontWeight = FontWeight.Bold,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
                         )
                         if (!user.email.isNullOrBlank()) {
                             Text(
                                 text = user.email,
                                 color = TextDarkSecondary,
-                                fontSize = 12.sp
+                                fontSize = 12.sp,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
                             )
                         }
                     }
+                    Spacer(modifier = Modifier.width(8.dp))
                     Box(
                         modifier = Modifier
                             .background(BadgeAutoBg, RoundedCornerShape(8.dp))
@@ -704,11 +684,8 @@ private fun AccountSyncCard(
 private fun BackgroundReliabilityCard(
     hasNotificationAccess: Boolean,
     isListenerConnected: Boolean,
-    isReconnecting: Boolean,
-    reconnectFailed: Boolean,
     isBatteryUnrestricted: Boolean,
     onOpenNotificationSettings: () -> Unit,
-    onReconnectListener: () -> Unit,
     onOpenBatterySettings: () -> Unit
 ) {
     val isNotificationReady = hasNotificationAccess && isListenerConnected
@@ -757,10 +734,8 @@ private fun BackgroundReliabilityCard(
                         Text(
                             text = when {
                                 isNotificationReady -> "Aktif dan terhubung. Siap mencatat transaksi otomatis."
-                                isReconnecting -> "Sedang menyambungkan ulang layanan..."
-                                hasNotificationAccess && reconnectFailed ->
-                                    "Belum berhasil tersambung otomatis. Matikan lalu nyalakan ulang izin Walley di Pengaturan Android."
-                                hasNotificationAccess -> "Izin aktif, tetapi layanan pembaca notifikasi sedang terputus."
+                                hasNotificationAccess ->
+                                    "Izin aktif, tetapi layanan sedang terputus. Matikan lalu nyalakan ulang izin Walley di Pengaturan Android."
                                 else -> "Nonaktif. Aktifkan agar transaksi tercatat otomatis."
                             },
                             color = if (hasNotificationAccess && !isListenerConnected) BadgeReviewText else TextDarkSecondary,
@@ -788,36 +763,20 @@ private fun BackgroundReliabilityCard(
                             .clip(RoundedCornerShape(10.dp))
                             .background(SoftButtonBg)
                             .border(1.dp, SoftButtonBorder, RoundedCornerShape(10.dp))
-                            .clickable(enabled = !isReconnecting) {
-                                if (reconnectFailed) onOpenNotificationSettings() else onReconnectListener()
-                            }
+                            .clickable(onClick = onOpenNotificationSettings)
                             .padding(horizontal = 12.dp, vertical = 10.dp),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.Center
                     ) {
-                        if (isReconnecting) {
-                            CircularProgressIndicator(
-                                color = SoftButtonIcon,
-                                strokeWidth = 2.dp,
-                                modifier = Modifier.size(16.dp)
-                            )
-                        } else {
-                            Icon(
-                                painter = painterResource(
-                                    id = if (reconnectFailed) R.drawable.ic_external_link else R.drawable.ic_refresh
-                                ),
-                                contentDescription = if (reconnectFailed) "Buka pengaturan akses notifikasi" else "Sambungkan ulang layanan notifikasi",
-                                tint = SoftButtonIcon,
-                                modifier = Modifier.size(16.dp)
-                            )
-                        }
+                        Icon(
+                            painter = painterResource(id = R.drawable.ic_external_link),
+                            contentDescription = "Buka pengaturan akses notifikasi",
+                            tint = SoftButtonIcon,
+                            modifier = Modifier.size(16.dp)
+                        )
                         Spacer(modifier = Modifier.width(8.dp))
                         Text(
-                            text = when {
-                                isReconnecting -> "Menyambungkan ulang..."
-                                reconnectFailed -> "Buka Pengaturan Akses Notifikasi"
-                                else -> "Sambungkan ulang layanan"
-                            },
+                            text = "Buka Pengaturan Akses Notifikasi",
                             color = TextDarkPrimary,
                             fontSize = 13.sp,
                             fontWeight = FontWeight.SemiBold
