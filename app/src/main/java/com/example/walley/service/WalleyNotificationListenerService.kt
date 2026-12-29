@@ -22,6 +22,9 @@ import com.example.walley.util.TopUpTransferDetector
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 import java.util.UUID
 
@@ -30,14 +33,27 @@ class WalleyNotificationListenerService : NotificationListenerService() {
     private val serviceScope = CoroutineScope(Dispatchers.IO + SupervisorJob())
     private val dedupStore by lazy { NotificationDedupStore(applicationContext) }
 
+    override fun onListenerConnected() {
+        super.onListenerConnected()
+        _isListenerConnected.value = true
+        Log.d("WalleyService", "NotificationListenerService terhubung")
+    }
+
     override fun onListenerDisconnected() {
         super.onListenerDisconnected()
+        _isListenerConnected.value = false
         Log.d("WalleyService", "NotificationListenerService terputus, meminta rebind otomatis")
         NotificationPermissionHelper.requestNotificationListenerRebind(applicationContext)
     }
 
+    override fun onDestroy() {
+        _isListenerConnected.value = false
+        super.onDestroy()
+    }
+
     override fun onNotificationPosted(sbn: StatusBarNotification?) {
         super.onNotificationPosted(sbn)
+        _isListenerConnected.value = true
         if (sbn == null) return
 
         val notification = sbn.notification ?: return
@@ -329,6 +345,11 @@ class WalleyNotificationListenerService : NotificationListenerService() {
     private fun resolveCategoryId(categoryName: String): String {
         // Kategori kustom ikut dikenali (misalnya dari pemetaan merchant yang diubah pengguna).
         return CategoryRepository.getInstance(applicationContext).resolveId(categoryName)
+    }
+
+    companion object {
+        private val _isListenerConnected = MutableStateFlow(false)
+        val isListenerConnected: StateFlow<Boolean> = _isListenerConnected.asStateFlow()
     }
 
 }

@@ -27,6 +27,7 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import com.example.walley.R
 import com.example.walley.model.AppSource
 import com.example.walley.model.SourceCategory
+import com.example.walley.service.WalleyNotificationListenerService
 import com.example.walley.model.StorageMode
 import com.example.walley.model.SyncState
 import com.example.walley.ui.auth.AuthUiState
@@ -57,6 +58,7 @@ fun AppSourcesScreen(
     var isBatteryUnrestricted by remember {
         mutableStateOf(NotificationPermissionHelper.isIgnoringBatteryOptimizations(context))
     }
+    val isListenerConnected by WalleyNotificationListenerService.isListenerConnected.collectAsState()
 
     DisposableEffect(lifecycleOwner, context) {
         val observer = LifecycleEventObserver { _, event ->
@@ -150,9 +152,13 @@ fun AppSourcesScreen(
             item {
                 BackgroundReliabilityCard(
                     hasNotificationAccess = hasNotificationAccess,
+                    isListenerConnected = isListenerConnected,
                     isBatteryUnrestricted = isBatteryUnrestricted,
                     onOpenNotificationSettings = {
                         NotificationPermissionHelper.openNotificationAccessSettings(context)
+                    },
+                    onReconnectListener = {
+                        NotificationPermissionHelper.reconnectNotificationListener(context, forceToggle = true)
                     },
                     onOpenBatterySettings = {
                         NotificationPermissionHelper.openBatteryOptimizationSettings(context)
@@ -674,10 +680,13 @@ private fun AccountSyncCard(
 @Composable
 private fun BackgroundReliabilityCard(
     hasNotificationAccess: Boolean,
+    isListenerConnected: Boolean,
     isBatteryUnrestricted: Boolean,
     onOpenNotificationSettings: () -> Unit,
+    onReconnectListener: () -> Unit,
     onOpenBatterySettings: () -> Unit
 ) {
+    val isNotificationReady = hasNotificationAccess && isListenerConnected
     Card(
         colors = CardDefaults.cardColors(containerColor = WalleyCardWhite),
         shape = RoundedCornerShape(16.dp),
@@ -687,58 +696,89 @@ private fun BackgroundReliabilityCard(
     ) {
         Column(modifier = Modifier.fillMaxWidth()) {
             // Baris 1: Toggle Akses Notifikasi
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clickable { onOpenNotificationSettings() }
-                    .padding(16.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(12.dp)
-            ) {
-                Box(
+            Column(modifier = Modifier.fillMaxWidth()) {
+                Row(
                     modifier = Modifier
-                        .size(36.dp)
-                        .clip(CircleShape)
-                        .background(if (hasNotificationAccess) WalleyCyan.copy(alpha = 0.12f) else BadgeReviewBg),
-                    contentAlignment = Alignment.Center
+                        .fillMaxWidth()
+                        .clickable { onOpenNotificationSettings() }
+                        .padding(16.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
-                    Icon(
-                        painter = painterResource(
-                            id = if (hasNotificationAccess) R.drawable.ic_check_circle else R.drawable.ic_alert_triangle
-                        ),
-                        contentDescription = "Status akses notifikasi",
-                        tint = if (hasNotificationAccess) WalleyCyan else BadgeReviewText,
-                        modifier = Modifier.size(18.dp)
+                    Box(
+                        modifier = Modifier
+                            .size(36.dp)
+                            .clip(CircleShape)
+                            .background(if (isNotificationReady) WalleyCyan.copy(alpha = 0.12f) else BadgeReviewBg),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(
+                            painter = painterResource(
+                                id = if (isNotificationReady) R.drawable.ic_check_circle else R.drawable.ic_alert_triangle
+                            ),
+                            contentDescription = "Status akses notifikasi",
+                            tint = if (isNotificationReady) WalleyCyan else BadgeReviewText,
+                            modifier = Modifier.size(18.dp)
+                        )
+                    }
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = "Akses Notifikasi",
+                            color = TextDarkPrimary,
+                            fontSize = 14.sp,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                        Text(
+                            text = when {
+                                isNotificationReady -> "Aktif dan terhubung. Siap mencatat transaksi otomatis."
+                                hasNotificationAccess -> "Izin aktif, tetapi layanan pembaca notifikasi sedang terputus."
+                                else -> "Nonaktif. Aktifkan agar transaksi tercatat otomatis."
+                            },
+                            color = if (hasNotificationAccess && !isListenerConnected) BadgeReviewText else TextDarkSecondary,
+                            fontSize = 12.sp,
+                            lineHeight = 16.sp
+                        )
+                    }
+                    Switch(
+                        checked = hasNotificationAccess,
+                        onCheckedChange = { onOpenNotificationSettings() },
+                        colors = SwitchDefaults.colors(
+                            checkedThumbColor = Color.White,
+                            checkedTrackColor = WalleyCyan,
+                            uncheckedThumbColor = Color(0xFF64748B),
+                            uncheckedTrackColor = Color(0xFFCBD5E1)
+                        )
                     )
                 }
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        text = "Akses Notifikasi",
-                        color = TextDarkPrimary,
-                        fontSize = 14.sp,
-                        fontWeight = FontWeight.SemiBold
-                    )
-                    Text(
-                        text = if (hasNotificationAccess) {
-                            "Aktif. Ketuk untuk membuka pengaturan sistem."
-                        } else {
-                            "Nonaktif. Aktifkan agar transaksi tercatat otomatis."
-                        },
-                        color = TextDarkSecondary,
-                        fontSize = 12.sp,
-                        lineHeight = 16.sp
-                    )
+
+                if (hasNotificationAccess && !isListenerConnected) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(start = 16.dp, end = 16.dp, bottom = 14.dp)
+                            .clip(RoundedCornerShape(10.dp))
+                            .background(SoftButtonBg)
+                            .border(1.dp, SoftButtonBorder, RoundedCornerShape(10.dp))
+                            .clickable(onClick = onReconnectListener)
+                            .padding(horizontal = 12.dp, vertical = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.Center
+                    ) {
+                        Icon(
+                            painter = painterResource(id = R.drawable.ic_refresh),
+                            contentDescription = "Sambungkan ulang layanan notifikasi",
+                            tint = SoftButtonIcon,
+                            modifier = Modifier.size(16.dp)
+                        )
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text(
+                            text = "Sambungkan ulang layanan",
+                            color = TextDarkPrimary,
+                            fontSize = 13.sp,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                    }
                 }
-                Switch(
-                    checked = hasNotificationAccess,
-                    onCheckedChange = { onOpenNotificationSettings() },
-                    colors = SwitchDefaults.colors(
-                        checkedThumbColor = Color.White,
-                        checkedTrackColor = WalleyCyan,
-                        uncheckedThumbColor = Color(0xFF64748B),
-                        uncheckedTrackColor = Color(0xFFCBD5E1)
-                    )
-                )
             }
 
             HorizontalDivider(color = WalleyCardBorder, thickness = 1.dp)
