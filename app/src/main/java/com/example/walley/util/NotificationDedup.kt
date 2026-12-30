@@ -1,5 +1,6 @@
 package com.example.walley.util
 
+import com.example.walley.data.local.entity.TransactionEntity
 import java.security.MessageDigest
 
 /**
@@ -42,7 +43,10 @@ object NotificationDedup {
     private const val SAME_MOMENT_MS = 2_000L
     /** Jendela cadangan jika aplikasi tidak mengisi waktu notifikasi. */
     private const val FALLBACK_WINDOW_MS = 10_000L
-    private const val CROSS_SOURCE_WINDOW_MS = 120_000L
+    /** Jendela anti-dobel lintas sumber untuk nominal & arah yang persis sama (m-banking <-> Gmail). */
+    const val CROSS_SOURCE_WINDOW_MS = 2 * 60_000L
+    /** Jendela lebih ketat untuk email Gmail terpotong (-Rp 0, tanpa nominal) agar tidak memakan transaksi berikutnya. */
+    const val UNPARSED_GMAIL_WINDOW_MS = 90_000L
 
     fun fingerprint(packageName: String, title: String, text: String): String {
         val digest = MessageDigest.getInstance("SHA-256").digest("$packageName\n$title\n$text".toByteArray())
@@ -89,4 +93,78 @@ object NotificationDedup {
     }.toList()
 
     private fun clean(value: String) = value.replace('\t', ' ').replace('\n', ' ').replace('\r', ' ')
+
+    /**
+     * Menyamakan nama bank dari aplikasi m-banking (mis. "Livin' by Mandiri") dan label email
+     * Gmail (mis. "Gmail • Bank Mandiri" atau "Bank Mandiri") menjadi satu kunci kanonik.
+     */
+    fun normalizeBankKey(sourceOrBankName: String?): String? {
+        val lower = sourceOrBankName?.lowercase()?.trim().orEmpty()
+        if (lower.isEmpty()) return null
+        return when {
+            lower.contains("mandiri") || lower.contains("livin") -> "mandiri"
+            lower.contains("bca") || lower.contains("mybca") || lower.contains("blu") -> "bca"
+            lower.contains("bni") || lower.contains("wondr") -> "bni"
+            lower.contains("bri") || lower.contains("brimo") -> "bri"
+            lower.contains("bsi") || lower.contains("byond") -> "bsi"
+            lower.contains("seabank") -> "seabank"
+            lower.contains("jago") -> "jago"
+            lower.contains("cimb") || lower.contains("octo") -> "cimb"
+            lower.contains("permata") -> "permata"
+            lower.contains("jenius") || lower.contains("btpn") -> "jenius"
+            lower.contains("neobank") || lower.contains("bank neo") -> "neobank"
+            lower.contains("allo") -> "allo"
+            lower.contains("superbank") -> "superbank"
+            lower.contains("krom") -> "krom"
+            else -> null
+        }
+    }
+
+    /**
+     * True jika aplikasi m-banking bank yang sama sudah mencatat transaksi nyata (nominal > 0)
+     * dengan arah yang sama dalam [UNPARSED_GMAIL_WINDOW_MS]. Dipakai untuk mencegah email Gmail
+     * yang cuplikannya terpotong (-Rp 0, Perlu ditinjau) menjadi duplikat dari push notif m-banking,
+     * tanpa mengabaikan transaksi baru yang terjadi beberapa menit kemudian.
+     */
+    fun hasRecentMatchingBankTransaction(
+        recentTransactions: List<TransactionEntity>,
+        bankName: String,
+        likelyType: String,
+        nowMillis: Long
+    ): Boolean {
+        val targetBank = normalizeBankKey(bankName) ?: return false
+        return recentTransactions.any { tx ->
+            val src = tx.sourceAppName.orEmpty()
+            tx.amount > 0.0 &&
+                tx.type == likelyType &&
+                !src.startsWith("Gmail", ignoreCase = true) &&
+                normalizeBankKey(src) == targetBank &&
+                kotlin.math.abs(nowMillis - tx.timestamp) <= UNPARSED_GMAIL_WINDOW_MS
+        }
+    }
+
+    /**
+     * Mencari entri placeholder Gmail terpotong (amount == 0, needsReview == true) dari bank dan
+     * arah yang sama dalam [UNPARSED_GMAIL_WINDOW_MS], supaya otomatis dibersihkan ketika push
+     * notifikasi m-banking yang lebih lengkap datang menyusul.
+     */
+    fun findMatchingUnparsedGmailPlaceholder(
+        recentTransactions: List<TransactionEntity>,
+        bankSourceName: String,
+        txType: String,
+        nowMillis: Long
+    ): TransactionEntity? {
+        val targetBank = normalizeBankKey(bankSourceName) ?: return null
+        return recentTransactions
+            .filter { tx ->
+                val src = tx.sourceAppName.orEmpty()
+                tx.needsReview &&
+                    tx.amount == 0.0 &&
+                    tx.type == txType &&
+                    src.startsWith("Gmail", ignoreCase = true) &&
+                    normalizeBankKey(src) == targetBank &&
+                    kotlin.math.abs(nowMillis - tx.timestamp) <= UNPARSED_GMAIL_WINDOW_MS
+            }
+            .maxByOrNull { it.timestamp }
+    }
 }

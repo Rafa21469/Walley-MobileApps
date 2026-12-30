@@ -223,6 +223,24 @@ class WalleyNotificationListenerService : NotificationListenerService() {
                         }
                     }
 
+                    // Kasus C: Jika m-banking mencatat transaksi penuh, hapus placeholder Gmail terpotong (-Rp 0)
+                    // dari bank yang sama yang sempat masuk lebih dulu dalam jendela anti-dobel.
+                    if (appRule.category == SourceCategory.M_BANKING) {
+                        val gmailPlaceholder = NotificationDedup.findMatchingUnparsedGmailPlaceholder(
+                            recentTransactions = recentTxs,
+                            bankSourceName = sourceLabel,
+                            txType = parsed.type.name,
+                            nowMillis = now
+                        )
+                        if (gmailPlaceholder != null) {
+                            repo.deleteTransaction(gmailPlaceholder.id)
+                            Log.d(
+                                "WalleyService",
+                                "Placeholder Gmail terpotong ${gmailPlaceholder.id} diganti oleh notifikasi lengkap $sourceLabel"
+                            )
+                        }
+                    }
+
                     val existingMapping = repo.getCategoryForMerchant(parsed.merchant)
                     val categoryName = existingMapping?.categoryName ?: parsed.suggestedCategoryName
                     val categoryId = existingMapping?.categoryId ?: resolveCategoryId(categoryName)
@@ -254,6 +272,20 @@ class WalleyNotificationListenerService : NotificationListenerService() {
                     }
                     Log.d("WalleyService", "Transaksi otomatis berhasil dicatat: ${parsed.type} ${parsed.merchant} - ${parsed.amount}")
                 } else if (unparsedGmailHint != null) {
+                    val recentTxs = repo.getAllTransactionsSnapshot()
+                    if (NotificationDedup.hasRecentMatchingBankTransaction(
+                            recentTransactions = recentTxs,
+                            bankName = unparsedGmailHint.bankName,
+                            likelyType = unparsedGmailHint.likelyType.name,
+                            nowMillis = now
+                        )
+                    ) {
+                        Log.d(
+                            "WalleyService",
+                            "Mengabaikan email Gmail terpotong (${unparsedGmailHint.bankName}) karena push notifikasi m-banking sudah tercatat"
+                        )
+                        return@launch
+                    }
                     val fallbackCategory = if (unparsedGmailHint.likelyType == TransactionType.INCOME) "Pemasukan" else "Lainnya"
                     val entity = TransactionEntity(
                         id = UUID.randomUUID().toString(),

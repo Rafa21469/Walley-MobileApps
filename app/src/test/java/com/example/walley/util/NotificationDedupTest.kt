@@ -1,7 +1,10 @@
 package com.example.walley.util
 
+import com.example.walley.data.local.entity.TransactionEntity
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -80,6 +83,95 @@ class NotificationDedupTest {
         val other = event(key = "x", whenTime = base + 1_000, postTime = base + 1_000,
             text = "Pembayaran Rp12.000 ke Kopi berhasil", signature = "EXPENSE|12000")
         assertFalse(NotificationDedup.isDuplicate(other, listOf(first)))
+    }
+
+    @Test
+    fun bankAppAndGmail_forSameTransfer_isDuplicateWithinTwoMinutes_butNotAfter() {
+        val livin = event(key = "livin", pkg = "id.bmri.livin", text = "Transfer Rp1.000 berhasil", signature = "EXPENSE|1000", bankSource = true)
+        val gmailSameTx = event(key = "gmail-1", pkg = "com.google.android.gm", whenTime = base + 60_000, postTime = base + 60_000,
+            text = "Bank Mandiri: Transfer Rp1.000", signature = "EXPENSE|1000", bankSource = true)
+        val gmailNextTx = event(key = "gmail-2", pkg = "com.google.android.gm", whenTime = base + 3 * 60_000, postTime = base + 3 * 60_000,
+            text = "Bank Mandiri: Transfer Rp1.000", signature = "EXPENSE|1000", bankSource = true)
+        assertTrue(NotificationDedup.isDuplicate(gmailSameTx, listOf(livin)))
+        assertFalse(NotificationDedup.isDuplicate(gmailNextTx, listOf(livin)))
+    }
+
+    @Test
+    fun truncatedGmail_isSkippedWithinNinetySeconds_butRecordedForLaterTransfer() {
+        val livinTx = TransactionEntity(
+            id = "tx-livin",
+            merchant = "Transaksi Livin' by Mandiri",
+            amount = 1000.0,
+            type = "EXPENSE",
+            categoryId = "cat-other",
+            categoryName = "Lainnya",
+            timestamp = base,
+            dayGroup = "Hari ini",
+            isAutoParsed = true,
+            needsReview = false,
+            sourceAppName = "Livin' by Mandiri"
+        )
+        assertTrue(
+            NotificationDedup.hasRecentMatchingBankTransaction(
+                recentTransactions = listOf(livinTx),
+                bankName = "Bank Mandiri",
+                likelyType = "EXPENSE",
+                nowMillis = base + 30_000
+            )
+        )
+        // Transaksi baru 2 menit kemudian yang hanya masuk lewat Gmail tidak boleh diabaikan.
+        assertFalse(
+            NotificationDedup.hasRecentMatchingBankTransaction(
+                recentTransactions = listOf(livinTx),
+                bankName = "Bank Mandiri",
+                likelyType = "EXPENSE",
+                nowMillis = base + 2 * 60_000
+            )
+        )
+        // Bank berbeda tidak boleh dianggap duplikat.
+        assertFalse(
+            NotificationDedup.hasRecentMatchingBankTransaction(
+                recentTransactions = listOf(livinTx),
+                bankName = "BCA",
+                likelyType = "EXPENSE",
+                nowMillis = base + 30_000
+            )
+        )
+    }
+
+    @Test
+    fun bankAppNotification_findsAndReplacesEarlierTruncatedGmailPlaceholder() {
+        val gmailPlaceholder = TransactionEntity(
+            id = "tx-gmail-0",
+            merchant = "Transaksi Bank Mandiri",
+            amount = 0.0,
+            type = "EXPENSE",
+            categoryId = "cat-other",
+            categoryName = "Lainnya",
+            timestamp = base,
+            dayGroup = "Hari ini",
+            isAutoParsed = true,
+            needsReview = true,
+            sourceAppName = "Gmail • Bank Mandiri"
+        )
+        val matched = NotificationDedup.findMatchingUnparsedGmailPlaceholder(
+            recentTransactions = listOf(gmailPlaceholder),
+            bankSourceName = "Livin' by Mandiri",
+            txType = "EXPENSE",
+            nowMillis = base + 15_000
+        )
+        assertNotNull(matched)
+        assertEquals("tx-gmail-0", matched?.id)
+
+        // Jika arah transaksi berbeda, tidak dihapus.
+        assertNull(
+            NotificationDedup.findMatchingUnparsedGmailPlaceholder(
+                recentTransactions = listOf(gmailPlaceholder),
+                bankSourceName = "Livin' by Mandiri",
+                txType = "INCOME",
+                nowMillis = base + 15_000
+            )
+        )
     }
 
     @Test
