@@ -57,6 +57,7 @@ class GmailBankTransferParser : AppNotificationParser {
         val type = when {
             isOutgoing -> TransactionType.EXPENSE
             isIncoming -> TransactionType.INCOME
+            isOwnTransactionReceipt(lowerCleaned) -> TransactionType.EXPENSE
             else -> return null
         }
 
@@ -241,6 +242,17 @@ class GmailBankTransferParser : AppNotificationParser {
         }
 
         return false
+    }
+
+    /**
+     * Bukti transaksi tanpa keterangan arah, misalnya subjek Livin' "Transfer Berhasil". Bank mengirimnya
+     * kepada pihak yang melakukan transaksi, jadi dihitung pengeluaran. Jika ada kata yang mengarah ke uang
+     * masuk, hasilnya false agar transaksi tetap ditandai "Perlu ditinjau".
+     */
+    private fun isOwnTransactionReceipt(lower: String): Boolean {
+        if (Regex("\\b(?:diterima|menerima|penerimaan|masuk|received)\\b").containsMatchIn(lower)) return false
+        return Regex("\\b(?:transfer|pembayaran|pembelian|qris|bi[\\s-]?fast)\\b[^\\n]*\\b(?:berhasil|sukses|successful)\\b")
+            .containsMatchIn(lower)
     }
 
     private fun hasIncomingTransferSignal(lower: String): Boolean {

@@ -11,18 +11,24 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.lifecycle.lifecycleScope
 import com.example.walley.notification.BudgetNotifier
+import com.example.walley.service.ListenerConnection
 import com.example.walley.ui.navigation.WalleyMainApp
 import com.example.walley.ui.screens.splash.SplashScreen
 import com.example.walley.ui.screens.transactions.TransactionsViewModel
 import com.example.walley.ui.theme.WalleyTheme
+import com.example.walley.util.ListenerHealth
 import com.example.walley.util.NotificationPermissionHelper
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 
 class MainActivity : ComponentActivity() {
 
     // Instance yang sama dengan viewModel() di WalleyMainApp (scope Activity, key bawaan).
     private val transactionsViewModel: TransactionsViewModel by viewModels()
+    private var repairJob: Job? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -50,6 +56,19 @@ class MainActivity : ComponentActivity() {
         transactionsViewModel.refreshDayLabels()
         // Pastikan NotificationListenerService terikat kembali jika sempat terputus oleh sistem.
         NotificationPermissionHelper.requestNotificationListenerRebind(this)
+        repairJob?.cancel()
+        ListenerConnection.restartWaiting()
+        repairJob = lifecycleScope.launch {
+            delay(ListenerHealth.REPAIR_AFTER_MS)
+            if (!ListenerConnection.isConnected.value) {
+                NotificationPermissionHelper.restartNotificationListener(this@MainActivity)
+            }
+        }
+    }
+
+    override fun onPause() {
+        repairJob?.cancel()
+        super.onPause()
     }
 
     private fun createNotificationChannel() {

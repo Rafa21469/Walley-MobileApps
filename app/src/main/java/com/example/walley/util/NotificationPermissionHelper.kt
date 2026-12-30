@@ -11,15 +11,15 @@ import android.os.PowerManager
 import android.provider.Settings
 import android.service.notification.NotificationListenerService
 import android.util.Log
+import androidx.core.app.NotificationManagerCompat
 import androidx.core.content.ContextCompat
 import com.example.walley.service.WalleyNotificationListenerService
 
 object NotificationPermissionHelper {
 
     fun isNotificationAccessGranted(context: Context): Boolean {
-        val packageName = context.packageName
-        val flat = Settings.Secure.getString(context.contentResolver, "enabled_notification_listeners")
-        return flat != null && flat.contains(packageName)
+        // Nama paket dicocokkan utuh; "com.example.walleyapp" bukan izin untuk "com.example.walley".
+        return context.packageName in NotificationManagerCompat.getEnabledListenerPackages(context)
     }
 
     /**
@@ -33,6 +33,26 @@ object NotificationPermissionHelper {
             NotificationListenerService.requestRebind(componentName)
         }.onFailure { error ->
             Log.w("WalleyService", "Gagal meminta rebind NotificationListenerService: ${error.message}")
+        }
+    }
+
+    /**
+     * Memaksa Android menyambungkan ulang layanan dengan mematikan lalu menyalakan komponennya. Dipakai jika
+     * [requestNotificationListenerRebind] tidak mempan, misalnya setelah Walley dimatikan oleh HyperOS.
+     */
+    fun restartNotificationListener(context: Context) {
+        if (!isNotificationAccessGranted(context)) return
+        runCatching {
+            val component = ComponentName(context, WalleyNotificationListenerService::class.java)
+            context.packageManager.setComponentEnabledSetting(
+                component, PackageManager.COMPONENT_ENABLED_STATE_DISABLED, PackageManager.DONT_KILL_APP
+            )
+            context.packageManager.setComponentEnabledSetting(
+                component, PackageManager.COMPONENT_ENABLED_STATE_ENABLED, PackageManager.DONT_KILL_APP
+            )
+            Log.d("WalleyService", "NotificationListenerService dinyalakan ulang")
+        }.onFailure { error ->
+            Log.w("WalleyService", "Gagal menyalakan ulang NotificationListenerService: ${error.message}")
         }
     }
 

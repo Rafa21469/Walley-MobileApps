@@ -38,7 +38,9 @@ import com.example.walley.model.CustomCategory
 import com.example.walley.model.CustomCategoryRules
 import com.example.walley.ui.components.TransactionSearchBar
 import com.example.walley.ui.components.WalleyIcons
+import com.example.walley.ui.components.rememberListenerHealth
 import com.example.walley.ui.theme.*
+import com.example.walley.util.ListenerHealth
 import com.example.walley.util.NotificationPermissionHelper
 import java.text.NumberFormat
 import java.text.SimpleDateFormat
@@ -48,6 +50,54 @@ import java.util.Locale
 fun formatRupiah(amount: Double): String {
     val formatter = NumberFormat.getCurrencyInstance(Locale("id", "ID"))
     return formatter.format(amount).replace(",00", "").replace("Rp", "Rp ")
+}
+
+/** Peringatan saat izin aktif tetapi pembaca notifikasi tidak tersambung. */
+@Composable
+private fun ListenerDisconnectedBanner(onClick: () -> Unit) {
+    Card(
+        onClick = onClick,
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+        shape = RoundedCornerShape(16.dp),
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 16.dp, vertical = 4.dp)
+            .border(1.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(16.dp))
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 16.dp, vertical = 14.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            Icon(
+                painter = painterResource(R.drawable.ic_alert_triangle),
+                contentDescription = "Peringatan",
+                tint = MaterialTheme.colorScheme.error,
+                modifier = Modifier.size(20.dp)
+            )
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = "Pencatatan otomatis terputus",
+                    color = MaterialTheme.colorScheme.onSurface,
+                    fontSize = 14.sp,
+                    fontWeight = FontWeight.Bold
+                )
+                Text(
+                    text = "Ketuk untuk menyambungkan lagi",
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    fontSize = 12.sp
+                )
+            }
+            Icon(
+                imageVector = WalleyIcons.ChevronRight,
+                contentDescription = "Buka pengaturan",
+                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.size(18.dp)
+            )
+        }
+    }
 }
 
 @OptIn(ExperimentalFoundationApi::class)
@@ -72,6 +122,7 @@ fun TransactionsScreen(
         NotificationPermissionDialog(onDismiss = { showPermissionDialog = false })
     }
 
+    val listenerHealth = rememberListenerHealth()
     val transactions by viewModel.transactionsState.collectAsState()
     val savedCategoryBudgets by viewModel.categoryBudgetsState.collectAsState()
 
@@ -256,6 +307,11 @@ fun TransactionsScreen(
                         )
                     }
                 }
+            }
+
+            if (listenerHealth == ListenerHealth.DISCONNECTED) {
+                ListenerDisconnectedBanner(onClick = onNavigateToAppSources)
+                Spacer(modifier = Modifier.height(8.dp))
             }
 
             // Banner "transaksi perlu ditinjau"

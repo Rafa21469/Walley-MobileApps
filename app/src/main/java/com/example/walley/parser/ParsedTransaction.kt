@@ -61,6 +61,8 @@ internal fun stripBalanceAndTrailingInfo(text: String): String {
 
 internal fun cleanPartyName(raw: String?, fallback: String): String {
     val cleaned = raw
+        // Ajakan di akhir notifikasi, misalnya "BUDI. Klik untuk cek rinciannya."
+        ?.replace(Regex("[.!]\\s+(?:klik|ketuk|tap|cek|lihat)\\b.*$", setOf(RegexOption.IGNORE_CASE, RegexOption.DOT_MATCHES_ALL)), "")
         ?.replace(Regex("\\s+(?:sebesar|senilai|rp\\.?\\s*[0-9]|idr\\s*[0-9]).*$", RegexOption.IGNORE_CASE), "")
         ?.replace(Regex("\\s+(?:ke\\s+saldo|ke\\s+gopay|ke\\s+dana|ke\\s+ovo|ke\\s+shopeepay|ke\\s+rekening|ke\\s+dompet|menggunakan|melalui|via|dengan|pada\\s+\\d|berhasil|sukses|telah|sudah|diterima|diproses|sisa\\s+saldo|saldo|di\\s+aplikasi).*$", RegexOption.IGNORE_CASE), "")
         ?.replace(Regex("^merchant\\s+", RegexOption.IGNORE_CASE), "")

@@ -31,7 +31,9 @@ import com.example.walley.model.StorageMode
 import com.example.walley.model.SyncState
 import com.example.walley.ui.auth.AuthUiState
 import com.example.walley.ui.components.WalleyIcons
+import com.example.walley.ui.components.rememberListenerHealth
 import com.example.walley.ui.theme.*
+import com.example.walley.util.ListenerHealth
 import com.example.walley.util.NotificationPermissionHelper
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -74,6 +76,7 @@ fun AppSourcesScreen(
         }
     }
 
+    val listenerHealth = rememberListenerHealth()
     val sources by viewModel.sources.collectAsState()
 
     val emailSources = sources.filter { it.category == SourceCategory.EMAIL }
@@ -150,6 +153,7 @@ fun AppSourcesScreen(
             item {
                 BackgroundReliabilityCard(
                     hasNotificationAccess = hasNotificationAccess,
+                    listenerHealth = listenerHealth,
                     isBatteryUnrestricted = isBatteryUnrestricted,
                     onOpenNotificationSettings = {
                         NotificationPermissionHelper.openNotificationAccessSettings(context)
@@ -674,10 +678,12 @@ private fun AccountSyncCard(
 @Composable
 private fun BackgroundReliabilityCard(
     hasNotificationAccess: Boolean,
+    listenerHealth: ListenerHealth,
     isBatteryUnrestricted: Boolean,
     onOpenNotificationSettings: () -> Unit,
     onOpenBatterySettings: () -> Unit
 ) {
+    val isListenerHealthy = hasNotificationAccess && listenerHealth != ListenerHealth.DISCONNECTED
     Card(
         colors = CardDefaults.cardColors(containerColor = WalleyCardWhite),
         shape = RoundedCornerShape(16.dp),
@@ -699,15 +705,15 @@ private fun BackgroundReliabilityCard(
                     modifier = Modifier
                         .size(36.dp)
                         .clip(CircleShape)
-                        .background(if (hasNotificationAccess) WalleyCyan.copy(alpha = 0.12f) else BadgeReviewBg),
+                        .background(if (isListenerHealthy) WalleyCyan.copy(alpha = 0.12f) else BadgeReviewBg),
                     contentAlignment = Alignment.Center
                 ) {
                     Icon(
                         painter = painterResource(
-                            id = if (hasNotificationAccess) R.drawable.ic_check_circle else R.drawable.ic_alert_triangle
+                            id = if (isListenerHealthy) R.drawable.ic_check_circle else R.drawable.ic_alert_triangle
                         ),
                         contentDescription = "Status akses notifikasi",
-                        tint = if (hasNotificationAccess) WalleyCyan else BadgeReviewText,
+                        tint = if (isListenerHealthy) WalleyCyan else BadgeReviewText,
                         modifier = Modifier.size(18.dp)
                     )
                 }
@@ -719,10 +725,12 @@ private fun BackgroundReliabilityCard(
                         fontWeight = FontWeight.SemiBold
                     )
                     Text(
-                        text = if (hasNotificationAccess) {
-                            "Aktif. Ketuk untuk membuka pengaturan sistem."
-                        } else {
-                            "Nonaktif. Aktifkan agar transaksi tercatat otomatis."
+                        text = when {
+                            !hasNotificationAccess -> "Nonaktif. Aktifkan agar transaksi tercatat otomatis."
+                            listenerHealth == ListenerHealth.CONNECTING -> "Sedang menyambungkan ke notifikasi."
+                            listenerHealth == ListenerHealth.DISCONNECTED ->
+                                "Terputus. Ketuk, matikan akses Walley, lalu nyalakan lagi. Di HP Xiaomi atau POCO, nyalakan juga Mulai otomatis."
+                            else -> "Aktif. Ketuk untuk membuka pengaturan sistem."
                         },
                         color = TextDarkSecondary,
                         fontSize = 12.sp,

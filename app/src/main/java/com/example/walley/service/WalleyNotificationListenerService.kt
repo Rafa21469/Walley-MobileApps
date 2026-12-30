@@ -28,8 +28,20 @@ class WalleyNotificationListenerService : NotificationListenerService() {
     private val serviceScope = CoroutineScope(Dispatchers.IO + SupervisorJob())
     private val dedupStore by lazy { NotificationDedupStore(applicationContext) }
 
+    override fun onListenerConnected() {
+        super.onListenerConnected()
+        ListenerConnection.update(true)
+        Log.d("WalleyService", "NotificationListenerService tersambung")
+    }
+
+    override fun onDestroy() {
+        ListenerConnection.update(false)
+        super.onDestroy()
+    }
+
     override fun onListenerDisconnected() {
         super.onListenerDisconnected()
+        ListenerConnection.update(false)
         Log.d("WalleyService", "NotificationListenerService terputus, meminta rebind otomatis")
         NotificationPermissionHelper.requestNotificationListenerRebind(applicationContext)
     }
@@ -78,7 +90,8 @@ class WalleyNotificationListenerService : NotificationListenerService() {
 
         if (title.isBlank() && text.isBlank()) return
 
-        Log.d("WalleyService", "Notifikasi masuk dari $packageName (${appRule.displayName}): $title | $text")
+        // Isi notifikasi sengaja tidak ditulis ke log karena bisa memuat email pribadi dan data transaksi.
+        Log.d("WalleyService", "Notifikasi masuk dari $packageName (${appRule.displayName}), ${text.length} karakter")
 
         val parsed = NotificationParserEngine.parseNotification(packageName, title, text)
         val unparsedGmailHint = if (appRule.category == SourceCategory.EMAIL && parsed == null) {
@@ -120,7 +133,7 @@ class WalleyNotificationListenerService : NotificationListenerService() {
             packageName = packageName,
             whenTime = notification.`when`,
             postTime = now,
-            fingerprint = NotificationDedup.fingerprint(packageName, title, text),
+            fingerprint = NotificationDedup.fingerprint(appRule.id, title, text),
             signature = parsed?.let { "${it.type.name}|${it.amount.toLong()}" },
             bankSource = parsed != null &&
                 (appRule.category == SourceCategory.EMAIL || appRule.category == SourceCategory.M_BANKING)
@@ -161,7 +174,7 @@ class WalleyNotificationListenerService : NotificationListenerService() {
                     )
                     repo.insertTransaction(entity)
                     sourceRepo.updateLastReadTime(appRule.id, now)
-                    Log.d("WalleyService", "Transaksi otomatis berhasil dicatat: ${parsed.type} ${parsed.merchant} - ${parsed.amount}")
+                    Log.d("WalleyService", "Transaksi otomatis berhasil dicatat: ${parsed.type} dari ${appRule.displayName}")
                 } else if (unparsedGmailHint != null) {
                     val fallbackCategory = if (unparsedGmailHint.likelyType == TransactionType.INCOME) "Pemasukan" else "Lainnya"
                     val entity = TransactionEntity(
