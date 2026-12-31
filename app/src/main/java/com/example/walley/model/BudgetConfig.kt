@@ -2,7 +2,7 @@ package com.example.walley.model
 
 /**
  * Konfigurasi anggaran. Nilai bawaan batas merujuk ke [BudgetDefaults] (satu sumber);
- * batas efektif yang dipakai layar dibaca lewat [BudgetLimits.effectiveMonthly] / [BudgetLimits.effectiveCategories].
+ * batas yang dipakai layar dibaca dari [BudgetLimits].
  */
 object BudgetConfig {
     const val MONTHLY_LIMIT = BudgetDefaults.MONTHLY_LIMIT

@@ -35,11 +35,14 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import com.example.walley.R
+import com.example.walley.model.BudgetDefaults
+import com.example.walley.model.BudgetLimitForm
 import com.example.walley.ui.screens.transactions.formatRupiah
 import com.example.walley.ui.theme.*
 
 /**
  * Dialog untuk mengatur batas anggaran bulanan dan per kategori.
+ * Batas yang belum pernah disimpan (null) tampil kosong; aturan simpannya ada di [BudgetLimitForm].
  * [onSave] hanya menerima nilai yang benar-benar diubah pengguna
  * (null / tidak ada di map = tidak diubah).
  *
@@ -49,31 +52,20 @@ import com.example.walley.ui.theme.*
  */
 @Composable
 fun BudgetLimitDialog(
-    monthlyLimit: Double,
-    categoryLimits: List<Pair<String, Double>>,
+    monthlyLimit: Double?,
+    categoryLimits: List<Pair<String, Double?>>,
     onDismiss: () -> Unit,
     onSave: (monthlyLimit: Double?, categoryLimits: Map<String, Double>) -> Unit,
-    // True jika sebagian batas belum pernah disimpan: tombol Simpan aktif tanpa perubahan
-    // dan semua nilai (termasuk isian bawaan) ikut disimpan.
-    saveAll: Boolean = false,
-    // True jika pengguna belum pernah menyimpan batas: angka di dialog masih saran bawaan.
+    // True jika pengguna belum pernah menyimpan batas: petunjuk singkat ditampilkan.
     isFirstSetup: Boolean = false
 ) {
-    var monthlyText by remember { mutableStateOf(monthlyLimit.toLong().toString()) }
+    var monthlyText by remember { mutableStateOf(BudgetLimitForm.initialText(monthlyLimit)) }
     val categoryTexts = remember {
         mutableStateMapOf<String, String>().apply {
-            categoryLimits.forEach { (name, limit) -> put(name, limit.toLong().toString()) }
+            categoryLimits.forEach { (name, limit) -> put(name, BudgetLimitForm.initialText(limit)) }
         }
     }
-
-    val parsedMonthly = monthlyText.toPositiveAmountOrNull()
-    val parsedCategories = categoryLimits.associate { (name, _) ->
-        name to categoryTexts[name].orEmpty().toPositiveAmountOrNull()
-    }
-    val isValid = parsedMonthly != null && parsedCategories.values.all { it != null }
-    val hasChanges = parsedMonthly != monthlyLimit.toLong() ||
-        categoryLimits.any { (name, original) -> parsedCategories[name] != original.toLong() }
-    val allocated = parsedCategories.values.sumOf { it ?: 0L }
+    val form = BudgetLimitForm(monthlyLimit, categoryLimits, monthlyText, categoryTexts.toMap())
 
     Dialog(
         onDismissRequest = onDismiss,
@@ -119,15 +111,15 @@ fun BudgetLimitDialog(
                                 .padding(horizontal = 20.dp)
                         ) {
                             if (isFirstSetup) {
-                                SuggestionHint()
+                                FirstSetupHint()
                                 Spacer(modifier = Modifier.height(14.dp))
                             }
                             MonthlyLimitCard(
                                 value = monthlyText,
                                 onValueChange = { monthlyText = it },
-                                isError = parsedMonthly == null,
-                                total = parsedMonthly ?: 0L,
-                                allocated = allocated
+                                isError = form.isMonthlyInvalid,
+                                total = form.monthly ?: 0L,
+                                allocated = form.allocated
                             )
 
                             Spacer(modifier = Modifier.height(20.dp))
@@ -157,9 +149,9 @@ fun BudgetLimitDialog(
                                         iconRes = categoryIconFor(name),
                                         value = categoryTexts[name].orEmpty(),
                                         onValueChange = { categoryTexts[name] = it },
-                                        isError = parsedCategories[name] == null,
-                                        share = parsedCategories[name]?.let { amount ->
-                                            parsedMonthly?.let { total -> amount.toDouble() / total }
+                                        isError = form.isCategoryInvalid(name),
+                                        share = form.category(name)?.let { amount ->
+                                            form.monthly?.let { total -> amount.toDouble() / total }
                                         },
                                         isLast = index == categoryLimits.lastIndex
                                     )
@@ -169,21 +161,9 @@ fun BudgetLimitDialog(
                         }
 
                         DialogActions(
-                            canSave = isValid && (hasChanges || saveAll),
+                            canSave = form.canSave,
                             onDismiss = onDismiss,
-                            onSave = {
-                                val monthly = parsedMonthly ?: return@DialogActions
-                                val changedMonthly = monthly
-                                    .takeIf { saveAll || it != monthlyLimit.toLong() }
-                                    ?.toDouble()
-                                val changedCategories = categoryLimits
-                                    .mapNotNull { (name, original) ->
-                                        val amount = parsedCategories[name] ?: return@mapNotNull null
-                                        if (saveAll || amount != original.toLong()) name to amount.toDouble() else null
-                                    }
-                                    .toMap()
-                                onSave(changedMonthly, changedCategories)
-                            }
+                            onSave = { onSave(form.changedMonthly, form.changedCategories) }
                         )
                     }
                 }
@@ -285,7 +265,14 @@ private fun MonthlyLimitCard(
                 decorationBox = { inner ->
                     Box {
                         if (value.isEmpty()) {
-                            Text("0", color = Color.White.copy(alpha = 0.3f), fontSize = 30.sp, fontWeight = FontWeight.Bold)
+                            Text(
+                                text = "contoh: ${formatRupiah(BudgetDefaults.MONTHLY_LIMIT).removePrefix("Rp ")}",
+                                color = Color.White.copy(alpha = 0.45f),
+                                fontSize = 18.sp,
+                                fontWeight = FontWeight.Medium,
+                                maxLines = 1,
+                                modifier = Modifier.align(Alignment.CenterStart)
+                            )
                         }
                         inner()
                     }
@@ -404,6 +391,7 @@ private fun CategoryLimitRow(
                 text = when {
                     isError -> "Wajib lebih dari 0"
                     share != null -> "${(share * 100).toInt()}% dari total"
+                    value.isEmpty() -> "Boleh dikosongkan"
                     else -> "-"
                 },
                 color = if (isError) ExpenseRed else TextDarkMuted,
@@ -451,7 +439,7 @@ private fun CategoryLimitRow(
                     Spacer(modifier = Modifier.width(6.dp))
                     Box(modifier = Modifier.weight(1f), contentAlignment = Alignment.CenterEnd) {
                         if (value.isEmpty()) {
-                            Text("0", color = TextDarkMuted, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
+                            Text("Opsional", color = TextDarkMuted, fontSize = 13.sp, maxLines = 1)
                         }
                         inner()
                     }
@@ -468,6 +456,8 @@ private fun DialogActions(
     onDismiss: () -> Unit,
     onSave: () -> Unit
 ) {
+    // Mode gelap: warna tombol mirip latar kartu, jadi tombol mati dibedakan lewat teks yang diredupkan.
+    val disabledContent = Color.White.copy(alpha = if (isWalleyDark) 0.35f else 1f)
     HorizontalDivider(color = WalleyCardBorder)
     Row(
         horizontalArrangement = Arrangement.spacedBy(12.dp),
@@ -478,24 +468,26 @@ private fun DialogActions(
         OutlinedButton(
             onClick = onDismiss,
             shape = RoundedCornerShape(14.dp),
+            contentPadding = PaddingValues(horizontal = 8.dp),
             border = androidx.compose.foundation.BorderStroke(1.dp, WalleyCardBorder),
             colors = ButtonDefaults.outlinedButtonColors(contentColor = TextDarkSecondary),
             modifier = Modifier
                 .weight(1f)
                 .height(52.dp)
         ) {
-            Text("Batal", fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
+            Text("Batal", fontSize = 15.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, softWrap = false)
         }
         Button(
             onClick = onSave,
             enabled = canSave,
             shape = RoundedCornerShape(14.dp),
+            contentPadding = PaddingValues(horizontal = 8.dp),
             border = if (isWalleyDark) androidx.compose.foundation.BorderStroke(1.dp, WalleyCardBorder) else null,
             colors = ButtonDefaults.buttonColors(
                 containerColor = WalleyDarkNavy,
                 contentColor = Color.White,
                 disabledContainerColor = WalleyDarkNavy.copy(alpha = 0.25f),
-                disabledContentColor = Color.White
+                disabledContentColor = disabledContent
             ),
             modifier = Modifier
                 .weight(1.4f)
@@ -504,11 +496,11 @@ private fun DialogActions(
             Icon(
                 painter = painterResource(R.drawable.ic_check_circle),
                 contentDescription = null,
-                tint = if (canSave) WalleyCyan else Color.White.copy(alpha = 0.7f),
+                tint = if (canSave) WalleyCyan else disabledContent,
                 modifier = Modifier.size(18.dp)
             )
             Spacer(modifier = Modifier.width(8.dp))
-            Text("Simpan", fontSize = 15.sp, fontWeight = FontWeight.Bold)
+            Text("Simpan", fontSize = 15.sp, fontWeight = FontWeight.Bold, maxLines = 1, softWrap = false)
         }
     }
 }
@@ -524,8 +516,6 @@ private fun categoryIconFor(categoryName: String): Int = when (categoryName) {
 }
 
 private fun String.onlyDigits(): String = filter { it.isDigit() }.trimStart('0').take(MAX_DIGITS)
-
-private fun String.toPositiveAmountOrNull(): Long? = toLongOrNull()?.takeIf { it > 0L }
 
 /** Menampilkan angka mentah "3000000" sebagai "3.000.000" saat diketik, tanpa mengubah nilai aslinya. */
 private object ThousandsSeparatorTransformation : VisualTransformation {
@@ -558,11 +548,10 @@ private val OverLimitOnNavy = Color(0xFFFCA5A5)
 private const val MAX_DIGITS = 13
 
 /**
- * Keterangan untuk pengguna yang belum pernah menyimpan batas: angka di dialog hanya saran,
- * dan batas baru berlaku setelah Simpan ditekan.
+ * Petunjuk untuk pengguna yang belum pernah menyimpan batas: cukup isi total, kategori boleh menyusul.
  */
 @Composable
-private fun SuggestionHint() {
+private fun FirstSetupHint() {
     Row(
         verticalAlignment = Alignment.Top,
         modifier = Modifier
@@ -582,7 +571,7 @@ private fun SuggestionHint() {
         )
         Spacer(modifier = Modifier.width(8.dp))
         Text(
-            text = "Angka di bawah masih saran. Ubah sesuai kebutuhanmu, lalu tekan Simpan supaya batas mulai berlaku.",
+            text = "Cukup isi total anggaran bulananmu, lalu tekan Simpan. Batas per kategori boleh diatur nanti.",
             color = TextDarkPrimary,
             fontSize = 12.sp,
             lineHeight = 17.sp

@@ -141,7 +141,7 @@ fun SummaryScreen(
     val netBalance = totalIncome - totalExpense
 
     // Batas anggaran yang disimpan pengguna. Jika belum diatur, kartu Status dan Insight tampil netral;
-    // nilai bawaan (BudgetDefaults) hanya menjadi isian awal dialog.
+    // nilai bawaan (BudgetDefaults) hanya menjadi contoh angka di dialog.
     val budgetLimits by viewModel.budgetLimits.collectAsState()
     var showBudgetDialog by remember { mutableStateOf(false) }
     val monthlyBudget = budgetLimits.monthlyLimit ?: 0.0
@@ -173,9 +173,8 @@ fun SummaryScreen(
 
     if (showBudgetDialog) {
         BudgetLimitDialog(
-            monthlyLimit = budgetLimits.effectiveMonthly(),
-            categoryLimits = budgetLimits.effectiveCategories(),
-            saveAll = !budgetLimits.isFullyConfigured,
+            monthlyLimit = budgetLimits.monthlyLimit,
+            categoryLimits = budgetLimits.dialogCategories(),
             isFirstSetup = !budgetLimits.hasAnyLimit,
             onDismiss = { showBudgetDialog = false },
             onSave = { monthly, categories ->

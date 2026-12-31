@@ -253,8 +253,8 @@ fun BudgetScreen(
 
     if (showBudgetDialog) {
         BudgetLimitDialog(
-            monthlyLimit = budgetLimits.effectiveMonthly(),
-            categoryLimits = budgetLimits.effectiveCategories(),
+            monthlyLimit = budgetLimits.monthlyLimit,
+            categoryLimits = budgetLimits.dialogCategories(),
             onDismiss = { showBudgetDialog = false },
             onSave = { monthly, categories ->
                 viewModel.saveBudgetLimits(monthly, categories)
@@ -265,7 +265,6 @@ fun BudgetScreen(
                     }
                 }
             },
-            saveAll = !budgetLimits.isFullyConfigured,
             isFirstSetup = !budgetLimits.hasAnyLimit
         )
     }
