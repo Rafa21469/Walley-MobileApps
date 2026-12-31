@@ -24,10 +24,12 @@ import androidx.compose.ui.unit.sp
 import com.example.walley.model.Category
 import com.example.walley.model.TransactionType
 import com.example.walley.ui.components.SlidingSegmentedControl
+import com.example.walley.ui.components.ThousandsSeparatorTransformation
 import com.example.walley.ui.components.TransactionDateTimeField
 import com.example.walley.ui.components.WalleyIcons
 import com.example.walley.ui.components.CategoryPicker
 import com.example.walley.ui.theme.*
+import com.example.walley.util.AmountInput
 import com.example.walley.util.TransactionDateTime
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -75,13 +77,8 @@ fun AddTransactionScreen(
             ) {
                 Button(
                     onClick = {
-                        val cleanedAmount = amountText
-                            .replace(".", "")
-                            .replace(",", ".")
-                            .replace(" ", "")
-                            .trim()
-                        val parsedAmount = cleanedAmount.toDoubleOrNull()
-                        if (parsedAmount == null || parsedAmount <= 0.0) {
+                        val parsedAmount = AmountInput.parse(amountText)
+                        if (parsedAmount == null) {
                             amountError = "Masukkan nominal yang valid (lebih dari 0)"
                             return@Button
                         }
@@ -140,11 +137,13 @@ fun AddTransactionScreen(
             OutlinedTextField(
                 value = amountText,
                 onValueChange = {
-                    amountText = it
+                    amountText = AmountInput.clean(it)
                     amountError = null
                 },
                 isError = amountError != null,
                 supportingText = amountError?.let { err -> { Text(err, color = ExpenseRed, fontSize = 12.sp) } },
+                singleLine = true,
+                visualTransformation = ThousandsSeparatorTransformation,
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                 placeholder = { Text("0", color = TextDarkMuted) },
                 modifier = Modifier.fillMaxWidth(),

@@ -20,14 +20,10 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.res.painterResource
-import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
-import androidx.compose.ui.text.input.OffsetMapping
-import androidx.compose.ui.text.input.TransformedText
-import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -39,6 +35,7 @@ import com.example.walley.model.BudgetDefaults
 import com.example.walley.model.BudgetLimitForm
 import com.example.walley.ui.screens.transactions.formatRupiah
 import com.example.walley.ui.theme.*
+import com.example.walley.util.AmountInput
 
 /**
  * Dialog untuk mengatur batas anggaran bulanan dan per kategori.
@@ -247,7 +244,7 @@ private fun MonthlyLimitCard(
             Spacer(modifier = Modifier.width(8.dp))
             BasicTextField(
                 value = value,
-                onValueChange = { onValueChange(it.onlyDigits()) },
+                onValueChange = { onValueChange(AmountInput.clean(it)) },
                 singleLine = true,
                 textStyle = TextStyle(
                     color = Color.White,
@@ -401,7 +398,7 @@ private fun CategoryLimitRow(
         Spacer(modifier = Modifier.width(8.dp))
         BasicTextField(
             value = value,
-            onValueChange = { onValueChange(it.onlyDigits()) },
+            onValueChange = { onValueChange(AmountInput.clean(it)) },
             singleLine = true,
             textStyle = TextStyle(
                 color = TextDarkPrimary,
@@ -515,37 +512,8 @@ private fun categoryIconFor(categoryName: String): Int = when (categoryName) {
     else -> R.drawable.ic_more_horizontal
 }
 
-private fun String.onlyDigits(): String = filter { it.isDigit() }.trimStart('0').take(MAX_DIGITS)
-
-/** Menampilkan angka mentah "3000000" sebagai "3.000.000" saat diketik, tanpa mengubah nilai aslinya. */
-private object ThousandsSeparatorTransformation : VisualTransformation {
-    override fun filter(text: AnnotatedString): TransformedText {
-        val digits = text.text
-        val out = StringBuilder()
-        val originalToTransformed = IntArray(digits.length + 1)
-        digits.forEachIndexed { i, ch ->
-            if (i > 0 && (digits.length - i) % 3 == 0) out.append('.')
-            originalToTransformed[i] = out.length
-            out.append(ch)
-        }
-        originalToTransformed[digits.length] = out.length
-
-        val mapping = object : OffsetMapping {
-            override fun originalToTransformed(offset: Int): Int =
-                originalToTransformed[offset.coerceIn(0, digits.length)]
-
-            override fun transformedToOriginal(offset: Int): Int =
-                originalToTransformed.count { it < offset.coerceIn(0, out.length) }
-                    .coerceAtMost(digits.length)
-        }
-        return TransformedText(AnnotatedString(out.toString()), mapping)
-    }
-}
-
 /** Warna merah lembut untuk teks/indikator di atas latar navy (sama dengan "Selisih bersih" negatif di Ringkasan). */
 private val OverLimitOnNavy = Color(0xFFFCA5A5)
-
-private const val MAX_DIGITS = 13
 
 /**
  * Petunjuk untuk pengguna yang belum pernah menyimpan batas: cukup isi total, kategori boleh menyusul.

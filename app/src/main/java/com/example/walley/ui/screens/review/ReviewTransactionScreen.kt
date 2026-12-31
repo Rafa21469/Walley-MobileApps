@@ -26,10 +26,12 @@ import com.example.walley.ui.components.SlidingSegmentedControl
 import com.example.walley.ui.components.CategoryPicker
 import com.example.walley.model.Category
 import com.example.walley.model.TransactionType
+import com.example.walley.ui.components.ThousandsSeparatorTransformation
 import com.example.walley.ui.components.TransactionDateTimeField
 import com.example.walley.ui.screens.transactions.TransactionsViewModel
 import com.example.walley.ui.screens.transactions.formatRupiah
 import com.example.walley.ui.theme.*
+import com.example.walley.util.AmountInput
 import com.example.walley.util.TransactionDateTime
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -50,9 +52,7 @@ fun ReviewTransactionScreen(
 
     var merchant by remember(tx?.id) { mutableStateOf(tx?.merchant ?: "") }
     var amountText by remember(tx?.id) {
-        val amt = tx?.amount ?: 0.0
-        val formatted = if (amt % 1.0 == 0.0) amt.toLong().toString() else amt.toString()
-        mutableStateOf(if (amt > 0.0) formatted else "")
+        mutableStateOf(AmountInput.fromAmount(tx?.amount ?: 0.0))
     }
     var selectedCategory by remember(tx?.id) { mutableStateOf(tx?.categoryName ?: "Lainnya") }
     var selectedType by remember(tx?.id) { mutableStateOf(tx?.type ?: TransactionType.EXPENSE) }
@@ -127,13 +127,11 @@ fun ReviewTransactionScreen(
 
                     Button(
                         onClick = {
-                            val parsedAmount = amountText
-                                .replace(".", "")
-                                .replace(",", ".")
-                                .replace(" ", "")
-                                .trim()
-                                .toDoubleOrNull()
-                            if (parsedAmount == null || parsedAmount <= 0.0) {
+                            // Nominal yang tidak diubah disimpan apa adanya.
+                            val parsedAmount = tx?.amount
+                                ?.takeIf { it > 0.0 && AmountInput.fromAmount(it) == amountText }
+                                ?: AmountInput.parse(amountText)
+                            if (parsedAmount == null) {
                                 amountError = "Masukkan nominal yang valid"
                                 return@Button
                             }
@@ -216,11 +214,13 @@ fun ReviewTransactionScreen(
             OutlinedTextField(
                 value = amountText,
                 onValueChange = {
-                    amountText = it
+                    amountText = AmountInput.clean(it)
                     amountError = null
                 },
                 isError = amountError != null,
                 supportingText = amountError?.let { err -> { Text(err, color = ExpenseRed, fontSize = 12.sp) } },
+                singleLine = true,
+                visualTransformation = ThousandsSeparatorTransformation,
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                 placeholder = { Text("0", color = TextDarkMuted) },
                 modifier = Modifier.fillMaxWidth(),
