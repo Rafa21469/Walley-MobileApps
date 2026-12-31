@@ -26,6 +26,8 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import java.util.UUID
 
 class WalleyNotificationListenerService : NotificationListenerService() {
@@ -154,7 +156,7 @@ class WalleyNotificationListenerService : NotificationListenerService() {
             packageName = packageName,
             whenTime = notification.`when`,
             postTime = now,
-            fingerprint = NotificationDedup.fingerprint(packageName, title, text),
+            fingerprint = NotificationDedup.fingerprint(appRule.id, title, text),
             signature = parsed?.let { "${it.type.name}|${it.amount.toLong()}" },
             bankSource = parsed != null &&
                 (appRule.category == SourceCategory.EMAIL || appRule.category == SourceCategory.M_BANKING)
@@ -276,7 +278,26 @@ class WalleyNotificationListenerService : NotificationListenerService() {
                         rawText = rawCombined,
                         note = flaggedTopUpReviewNote
                     )
-                    repo.insertTransaction(entity)
+                    // Satu transfer bisa dikabarkan dua notifikasi berbeda dari bank yang sama: simpan satu, pakai yang bernama.
+                    recordMutex.withLock {
+                        val twin = NotificationDedup.findSameBankTwin(repo.getAllTransactionsSnapshot(), entity)
+                        when {
+                            twin == null -> repo.insertTransaction(entity)
+                            NotificationDedup.isGenericMerchant(twin.merchant) -> repo.insertTransaction(
+                                entity.copy(
+                                    id = twin.id,
+                                    timestamp = twin.timestamp,
+                                    needsReview = entity.needsReview || twin.needsReview,
+                                    note = entity.note ?: twin.note
+                                )
+                            )
+                        }
+                        if (twin != null) {
+                            sourceRepo.updateLastReadTime(appRule.id, now)
+                            Log.d("WalleyService", "Notifikasi kedua untuk transfer yang sama dari $sourceLabel digabung")
+                            return@launch
+                        }
+                    }
                     sourceRepo.updateLastReadTime(appRule.id, now)
                     if (flaggedTopUpReviewNote != null) {
                         BudgetNotifier(applicationContext).notifyNeedsReview(
@@ -398,6 +419,7 @@ class WalleyNotificationListenerService : NotificationListenerService() {
     companion object {
         private val stateLock = Any()
         private val connectedInstances = mutableSetOf<WalleyNotificationListenerService>()
+        private val recordMutex = Mutex()
         private val _isListenerConnected = MutableStateFlow(false)
         val isListenerConnected: StateFlow<Boolean> = _isListenerConnected.asStateFlow()
     }

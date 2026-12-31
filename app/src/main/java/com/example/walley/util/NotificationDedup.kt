@@ -9,7 +9,7 @@ import java.security.MessageDigest
  * @param key kunci notifikasi dari Android (`StatusBarNotification.key`).
  * @param whenTime waktu notifikasi menurut aplikasinya (`Notification.when`), 0 jika tidak diketahui.
  * @param postTime waktu notifikasi diterima HP.
- * @param fingerprint sidik isi notifikasi (aplikasi + judul + teks).
+ * @param fingerprint sidik isi notifikasi (sumber + judul + teks).
  * @param signature ringkasan hasil parse, misalnya "EXPENSE|5000"; null jika tidak ter-parse.
  * @param bankSource true untuk m-banking dan Gmail (satu transfer bisa muncul di keduanya).
  */
@@ -29,6 +29,7 @@ data class NotificationEvent(
  * - Notifikasi yang sama dikirim ulang atau diperbarui (kunci dan waktu notifikasi sama) tidak dicatat
  *   lagi, berapa lama pun jaraknya.
  * - Isi sama persis yang muncul hampir bersamaan (dobel kirim) dianggap satu.
+ * - Isi sama persis dari dua aplikasi milik sumber yang sama (Shopee dan ShopeePay) dalam 15 detik dianggap satu.
  * - Pembayaran identik yang memang terjadi dua kali (waktu notifikasinya berbeda) tetap dicatat dua kali.
  * - Transfer yang sama dari aplikasi bank dan email Gmail dalam 2 menit dianggap satu; dua transfer dengan
  *   nominal sama dari aplikasi yang sama tetap dua transaksi.
@@ -41,15 +42,19 @@ object NotificationDedup {
 
     /** Jarak waktu notifikasi yang masih dianggap dobel kirim. */
     private const val SAME_MOMENT_MS = 2_000L
+    /** Jarak dua aplikasi dari sumber yang sama (Shopee dan ShopeePay) mengabarkan transaksi yang sama. */
+    private const val SISTER_APP_WINDOW_MS = 15_000L
     /** Jendela cadangan jika aplikasi tidak mengisi waktu notifikasi. */
     private const val FALLBACK_WINDOW_MS = 10_000L
     /** Jendela anti-dobel lintas sumber untuk nominal & arah yang persis sama (m-banking <-> Gmail). */
     const val CROSS_SOURCE_WINDOW_MS = 2 * 60_000L
+    /** Jarak dua notifikasi berbeda kalimat dari bank yang sama untuk satu transfer. */
+    private const val SAME_BANK_TWIN_WINDOW_MS = 60_000L
     /** Jendela lebih ketat untuk email Gmail terpotong (-Rp 0, tanpa nominal) agar tidak memakan transaksi berikutnya. */
     const val UNPARSED_GMAIL_WINDOW_MS = 90_000L
 
-    fun fingerprint(packageName: String, title: String, text: String): String {
-        val digest = MessageDigest.getInstance("SHA-256").digest("$packageName\n$title\n$text".toByteArray())
+    fun fingerprint(sourceId: String, title: String, text: String): String {
+        val digest = MessageDigest.getInstance("SHA-256").digest("$sourceId\n$title\n$text".toByteArray())
         return digest.take(12).joinToString("") { "%02x".format(it) }
     }
 
@@ -60,7 +65,8 @@ object NotificationDedup {
         when {
             sameNotification && (sameContent || sameTransaction) -> true
             sameContent -> if (event.whenTime > 0 && p.whenTime > 0) {
-                kotlin.math.abs(event.whenTime - p.whenTime) <= SAME_MOMENT_MS
+                val window = if (p.packageName == event.packageName) SAME_MOMENT_MS else SISTER_APP_WINDOW_MS
+                kotlin.math.abs(event.whenTime - p.whenTime) <= window
             } else {
                 kotlin.math.abs(event.postTime - p.postTime) < FALLBACK_WINDOW_MS
             }
@@ -164,6 +170,29 @@ object NotificationDedup {
                     src.startsWith("Gmail", ignoreCase = true) &&
                     normalizeBankKey(src) == targetBank &&
                     kotlin.math.abs(nowMillis - tx.timestamp) <= UNPARSED_GMAIL_WINDOW_MS
+            }
+            .maxByOrNull { it.timestamp }
+    }
+
+    /** Nama bawaan parser saat notifikasi tidak menyebut pihak lain, misalnya "Transfer Masuk Livin' by Mandiri". */
+    fun isGenericMerchant(merchant: String): Boolean =
+        listOf("Transfer Masuk", "Transfer Keluar", "Transaksi").any { merchant.startsWith("$it ", ignoreCase = true) }
+
+    /**
+     * Mencari transaksi otomatis yang sebenarnya sama dengan [new]: bank, arah, dan nominalnya sama, jaraknya
+     * paling lama satu menit, dan tepat satu di antaranya tidak menyebut nama pihak lain. Dua transfer yang
+     * sama-sama bernama, atau berasal dari bank dan e-wallet, tetap dianggap dua transaksi.
+     */
+    fun findSameBankTwin(recentTransactions: List<TransactionEntity>, new: TransactionEntity): TransactionEntity? {
+        val bank = normalizeBankKey(new.sourceAppName) ?: return null
+        return recentTransactions
+            .filter { tx ->
+                tx.isAutoParsed &&
+                    tx.amount == new.amount &&
+                    tx.type == new.type &&
+                    normalizeBankKey(tx.sourceAppName) == bank &&
+                    isGenericMerchant(tx.merchant) != isGenericMerchant(new.merchant) &&
+                    kotlin.math.abs(new.timestamp - tx.timestamp) <= SAME_BANK_TWIN_WINDOW_MS
             }
             .maxByOrNull { it.timestamp }
     }
