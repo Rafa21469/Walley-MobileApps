@@ -19,6 +19,7 @@ import com.example.walley.util.NotificationDedup
 import com.example.walley.util.NotificationEvent
 import com.example.walley.util.NotificationPermissionHelper
 import com.example.walley.util.TopUpTransferDetector
+import com.example.walley.util.UnparsedExpenseDetector
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -144,7 +145,7 @@ class WalleyNotificationListenerService : NotificationListenerService() {
 
         // Jika tidak ter-parse: hanya simpan needsReview jika benar-benar terlihat seperti pengeluaran nyata
         // atau email bukti transaksi bank yang cuplikannya terpotong
-        if (parsed == null && unparsedGmailHint == null && !looksLikeUnparsedExpense("$title $text")) {
+        if (parsed == null && unparsedGmailHint == null && !UnparsedExpenseDetector.looksLikeExpense("$title $text")) {
             Log.d("WalleyService", "Mengabaikan notifikasi non-transaksi / acak dari $packageName")
             return
         }
@@ -374,41 +375,6 @@ class WalleyNotificationListenerService : NotificationListenerService() {
                 Log.e("WalleyService", "Error saving transaction to DB: ${e.message}")
             }
         }
-    }
-
-    private fun looksLikeUnparsedExpense(fullText: String): Boolean {
-        val lower = fullText.lowercase().replace("terima kasih", "")
-        if (lower.contains("otp") ||
-            lower.contains("kode verifikasi") ||
-            lower.contains("promo") ||
-            lower.contains("diskon") ||
-            lower.contains("cashback") ||
-            lower.contains("voucher")
-        ) {
-            return false
-        }
-        // Jangan tangkap indikasi pemasukan sebagai fallback random
-        if (lower.contains("saldo masuk") ||
-            lower.contains("dana masuk") ||
-            lower.contains("uang masuk") ||
-            lower.contains("transfer masuk") ||
-            lower.contains("menerima") ||
-            lower.contains("diterima") ||
-            lower.contains("bertambah") ||
-            lower.contains("mutasi cr") ||
-            lower.contains("kredit")
-        ) {
-            return false
-        }
-        val hasCurrency = lower.contains("rp") || lower.contains("idr")
-        val hasExpenseWord = lower.contains("pembayaran") ||
-            lower.contains("membayar") ||
-            lower.contains("qris") ||
-            lower.contains("terdebit") ||
-            lower.contains("mutasi db") ||
-            lower.contains("tarik tunai") ||
-            lower.contains("pembelian")
-        return hasCurrency && hasExpenseWord
     }
 
     private fun resolveCategoryId(categoryName: String): String {
