@@ -35,25 +35,41 @@ class WalleyNotificationListenerService : NotificationListenerService() {
 
     override fun onListenerConnected() {
         super.onListenerConnected()
-        _isListenerConnected.value = true
+        synchronized(stateLock) {
+            connectedInstances.add(this)
+            _isListenerConnected.value = true
+        }
         Log.d("WalleyService", "NotificationListenerService terhubung")
     }
 
     override fun onListenerDisconnected() {
         super.onListenerDisconnected()
-        _isListenerConnected.value = false
-        Log.d("WalleyService", "NotificationListenerService terputus, meminta rebind otomatis")
-        NotificationPermissionHelper.requestNotificationListenerRebind(applicationContext)
+        val anyRemaining = synchronized(stateLock) {
+            connectedInstances.remove(this)
+            val connected = connectedInstances.isNotEmpty()
+            _isListenerConnected.value = connected
+            connected
+        }
+        Log.d("WalleyService", "NotificationListenerService terputus (masih aktif lain=$anyRemaining)")
+        if (!anyRemaining) {
+            NotificationPermissionHelper.requestNotificationListenerRebind(applicationContext)
+        }
     }
 
     override fun onDestroy() {
-        _isListenerConnected.value = false
+        synchronized(stateLock) {
+            connectedInstances.remove(this)
+            _isListenerConnected.value = connectedInstances.isNotEmpty()
+        }
         super.onDestroy()
     }
 
     override fun onNotificationPosted(sbn: StatusBarNotification?) {
         super.onNotificationPosted(sbn)
-        _isListenerConnected.value = true
+        synchronized(stateLock) {
+            connectedInstances.add(this)
+            _isListenerConnected.value = true
+        }
         if (sbn == null) return
 
         val notification = sbn.notification ?: return
@@ -380,6 +396,8 @@ class WalleyNotificationListenerService : NotificationListenerService() {
     }
 
     companion object {
+        private val stateLock = Any()
+        private val connectedInstances = mutableSetOf<WalleyNotificationListenerService>()
         private val _isListenerConnected = MutableStateFlow(false)
         val isListenerConnected: StateFlow<Boolean> = _isListenerConnected.asStateFlow()
     }
