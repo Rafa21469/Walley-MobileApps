@@ -15,6 +15,7 @@ import com.example.walley.model.TransactionType
 import com.example.walley.notification.BudgetNotifier
 import com.example.walley.parser.GmailBankTransferParser
 import com.example.walley.parser.NotificationParserEngine
+import com.example.walley.util.DayGroupLabel
 import com.example.walley.util.NotificationDedup
 import com.example.walley.util.NotificationEvent
 import com.example.walley.util.NotificationPermissionHelper
@@ -29,6 +30,8 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import java.text.SimpleDateFormat
+import java.util.Locale
 import java.util.UUID
 
 class WalleyNotificationListenerService : NotificationListenerService() {
@@ -43,6 +46,8 @@ class WalleyNotificationListenerService : NotificationListenerService() {
             _isListenerConnected.value = true
         }
         Log.d("WalleyService", "NotificationListenerService terhubung")
+        lastCatchUpScanAtMs = System.currentTimeMillis()
+        scanActiveNotifications(reason = "onListenerConnected")
     }
 
     override fun onListenerDisconnected() {
@@ -74,7 +79,38 @@ class WalleyNotificationListenerService : NotificationListenerService() {
             _isListenerConnected.value = true
         }
         if (sbn == null) return
+        serviceScope.launch {
+            processStatusBarNotification(sbn, isCatchUpScan = false)
+        }
+    }
 
+    /**
+     * Memindai notifikasi yang masih menempel di panel status ketika layanan baru saja tersambung
+     * kembali (atau saat aplikasi dibuka), sehingga transaksi yang masuk sewaktu layanan sempat
+     * tertidur tetap ikut tercatat selama notifikasinya belum dihapus pengguna.
+     */
+    private fun scanActiveNotifications(reason: String) {
+        serviceScope.launch {
+            val active = runCatching { activeNotifications }.getOrNull() ?: return@launch
+            if (active.isEmpty()) return@launch
+            val sorted = active.sortedBy { sbn ->
+                sbn.postTime.takeIf { it > 0L } ?: sbn.notification?.`when` ?: 0L
+            }
+            Log.d("WalleyService", "Memindai ${sorted.size} notifikasi aktif ($reason)")
+            for (sbn in sorted) {
+                runCatching {
+                    processStatusBarNotification(sbn, isCatchUpScan = true)
+                }.onFailure { e ->
+                    Log.w("WalleyService", "Gagal memindai notifikasi aktif: ${e.message}")
+                }
+            }
+        }
+    }
+
+    private suspend fun processStatusBarNotification(
+        sbn: StatusBarNotification,
+        isCatchUpScan: Boolean
+    ) {
         val notification = sbn.notification ?: return
 
         // Abaikan group summary & ongoing notification (sering memicu duplikat kosong di Android)
@@ -86,7 +122,16 @@ class WalleyNotificationListenerService : NotificationListenerService() {
         // Filter: HANYA proses jika notifikasi berasal dari aplikasi pembayaran yang didukung
         val appRule = NotificationParserEngine.findAppRule(packageName)
         if (appRule == null) {
-            Log.d("WalleyService", "Mengabaikan notifikasi dari aplikasi non-pembayaran: $packageName")
+            if (!isCatchUpScan) {
+                Log.d("WalleyService", "Mengabaikan notifikasi dari aplikasi non-pembayaran: $packageName")
+            }
+            return
+        }
+
+        val nowWall = System.currentTimeMillis()
+        val postedAt = sbn.postTime.takeIf { it in 1..(nowWall + 60_000L) } ?: nowWall
+        // Saat pemindaian susulan, abaikan notifikasi yang lebih tua dari masa simpan dedup (24 jam).
+        if (isCatchUpScan && nowWall - postedAt > NotificationDedup.RETENTION_MS) {
             return
         }
 
@@ -115,8 +160,6 @@ class WalleyNotificationListenerService : NotificationListenerService() {
 
         if (title.isBlank() && text.isBlank()) return
 
-        Log.d("WalleyService", "Notifikasi masuk dari $packageName (${appRule.displayName}): $title | $text")
-
         val parsed = NotificationParserEngine.parseNotification(packageName, title, text)
         val unparsedGmailHint = if (appRule.category == SourceCategory.EMAIL && parsed == null) {
             GmailBankTransferParser().detectUnparsedBankTransaction(title, text)
@@ -129,58 +172,82 @@ class WalleyNotificationListenerService : NotificationListenerService() {
         // - M_BANKING & E_WALLET: catat pemasukan & pengeluaran yang valid
         if (appRule.category == SourceCategory.EMAIL) {
             if (parsed == null && unparsedGmailHint == null) {
-                Log.d("WalleyService", "Mengabaikan email Gmail non-transaksi bank")
+                if (!isCatchUpScan) Log.d("WalleyService", "Mengabaikan email Gmail non-transaksi bank")
                 return
             }
             if (parsed != null && !NotificationParserEngine.shouldRecordTransaction(appRule, parsed)) {
-                Log.d("WalleyService", "Mengabaikan email Gmail tidak valid")
+                if (!isCatchUpScan) Log.d("WalleyService", "Mengabaikan email Gmail tidak valid")
                 return
             }
         } else if (parsed != null && !NotificationParserEngine.shouldRecordTransaction(appRule, parsed)) {
-            Log.d("WalleyService", "Mengabaikan transaksi ${parsed.type} dari ${appRule.displayName}")
+            if (!isCatchUpScan) Log.d("WalleyService", "Mengabaikan transaksi ${parsed.type} dari ${appRule.displayName}")
             return
         }
-
-        val now = System.currentTimeMillis()
 
         // Jika tidak ter-parse: hanya simpan needsReview jika benar-benar terlihat seperti pengeluaran nyata
         // atau email bukti transaksi bank yang cuplikannya terpotong
         if (parsed == null && unparsedGmailHint == null && !UnparsedExpenseDetector.looksLikeExpense("$title $text")) {
-            Log.d("WalleyService", "Mengabaikan notifikasi non-transaksi / acak dari $packageName")
+            if (!isCatchUpScan) Log.d("WalleyService", "Mengabaikan notifikasi non-transaksi / acak dari $packageName")
             return
         }
 
-        // Notifikasi kembar: dikirim ulang/diperbarui, dobel kirim, atau transfer yang sama dari bank dan Gmail.
-        // Jejaknya disimpan 24 jam sehingga tetap dikenali setelah layanan dimulai ulang (lihat NotificationDedup).
-        val event = NotificationEvent(
-            key = sbn.key ?: "$packageName|${sbn.id}|${sbn.tag}",
-            packageName = packageName,
-            whenTime = notification.`when`,
-            postTime = now,
-            fingerprint = NotificationDedup.fingerprint(appRule.id, title, text),
-            signature = parsed?.let { "${it.type.name}|${it.amount.toLong()}" },
-            bankSource = parsed != null &&
-                (appRule.category == SourceCategory.EMAIL || appRule.category == SourceCategory.M_BANKING)
-        )
-        if (dedupStore.checkAndRecord(event)) {
-            Log.d("WalleyService", "Mengabaikan notifikasi kembar dari $packageName")
-            return
-        }
-
-        serviceScope.launch {
+        processingMutex.withLock {
             try {
                 val sourceRepo = AppSourceRepository(applicationContext)
                 if (!sourceRepo.isSourceEnabled(appRule.id)) {
-                    Log.d("WalleyService", "Sumber ${appRule.displayName} dinonaktifkan pengguna, dilewati")
-                    return@launch
+                    if (!isCatchUpScan) {
+                        Log.d("WalleyService", "Sumber ${appRule.displayName} dinonaktifkan pengguna, dilewati")
+                    }
+                    return@withLock
                 }
 
+                // Notifikasi kembar: dikirim ulang/diperbarui, dobel kirim, atau transfer yang sama dari bank dan Gmail.
+                // Jejaknya disimpan 24 jam sehingga tetap dikenali setelah layanan dimulai ulang (lihat NotificationDedup).
+                val event = NotificationEvent(
+                    key = sbn.key ?: "$packageName|${sbn.id}|${sbn.tag}",
+                    packageName = packageName,
+                    whenTime = notification.`when`,
+                    postTime = postedAt,
+                    fingerprint = NotificationDedup.fingerprint(appRule.id, title, text),
+                    signature = parsed?.let { "${it.type.name}|${it.amount.toLong()}" },
+                    bankSource = parsed != null &&
+                        (appRule.category == SourceCategory.EMAIL || appRule.category == SourceCategory.M_BANKING)
+                )
+                if (dedupStore.checkAndRecord(event, nowMillis = nowWall)) {
+                    if (!isCatchUpScan) {
+                        Log.d("WalleyService", "Mengabaikan notifikasi kembar dari $packageName")
+                    }
+                    return@withLock
+                }
+
+                Log.d(
+                    "WalleyService",
+                    "Memproses notifikasi (catchUp=$isCatchUpScan) dari $packageName (${appRule.displayName}): $title | $text"
+                )
+
                 val repo = TransactionRepository(applicationContext)
+                val rawCombined = "$title: $text"
+                val recentTxs = repo.getAllTransactionsSnapshot()
+                val dayGroupLabel = DayGroupLabel.format(
+                    timestamp = postedAt,
+                    nowMillis = nowWall,
+                    fallbackFormat = SimpleDateFormat("EEE, dd MMM yyyy", Locale("id", "ID"))
+                )
 
                 if (parsed != null && parsed.amount > 0) {
                     val sourceLabel = parsed.sourceLabelOverride ?: appRule.displayName
-                    val rawCombined = "$title: $text"
-                    val recentTxs = repo.getAllTransactionsSnapshot()
+                    if (isCatchUpScan && NotificationDedup.isAlreadyRecordedInDb(
+                            recentTransactions = recentTxs,
+                            rawCombined = rawCombined,
+                            parsedType = parsed.type.name,
+                            parsedAmount = parsed.amount,
+                            sourceLabel = sourceLabel,
+                            postedAtMillis = postedAt
+                        )
+                    ) {
+                        Log.d("WalleyService", "Lewati catch-up $sourceLabel karena sudah ada di database")
+                        return@withLock
+                    }
 
                     // Kasus A: Notifikasi Top Up e-wallet masuk setelah debit m-banking/email bank (<= 2 menit)
                     if (appRule.category == SourceCategory.E_WALLET &&
@@ -190,7 +257,7 @@ class WalleyNotificationListenerService : NotificationListenerService() {
                         val matchedBankDebit = TopUpTransferDetector.findMatchingBankDebit(
                             recentTransactions = recentTxs,
                             topUpAmount = parsed.amount,
-                            nowMillis = now
+                            nowMillis = postedAt
                         )
                         if (matchedBankDebit != null) {
                             val reviewNote = TopUpTransferDetector.buildReviewNote(appRule.displayName)
@@ -205,7 +272,7 @@ class WalleyNotificationListenerService : NotificationListenerService() {
                                     note = updatedNote
                                 )
                             )
-                            sourceRepo.updateLastReadTime(appRule.id, now)
+                            sourceRepo.updateLastReadTime(appRule.id, nowWall)
                             BudgetNotifier(applicationContext).notifyNeedsReview(
                                 merchant = matchedBankDebit.merchant,
                                 sourceName = matchedBankDebit.sourceAppName ?: "Bank",
@@ -216,7 +283,7 @@ class WalleyNotificationListenerService : NotificationListenerService() {
                                 "WalleyService",
                                 "Top up ${appRule.displayName} cocok dengan debit bank ${matchedBankDebit.id}; pemasukan semu dilewati dan debit ditandai Perlu Ditinjau"
                             )
-                            return@launch
+                            return@withLock
                         }
                     }
 
@@ -228,7 +295,7 @@ class WalleyNotificationListenerService : NotificationListenerService() {
                         val matchedTopUp = TopUpTransferDetector.findMatchingEWalletTopUp(
                             recentTransactions = recentTxs,
                             debitAmount = parsed.amount,
-                            nowMillis = now
+                            nowMillis = postedAt
                         )
                         if (matchedTopUp != null) {
                             repo.deleteTransaction(matchedTopUp.id)
@@ -249,7 +316,7 @@ class WalleyNotificationListenerService : NotificationListenerService() {
                             recentTransactions = recentTxs,
                             bankSourceName = sourceLabel,
                             txType = parsed.type.name,
-                            nowMillis = now
+                            nowMillis = postedAt
                         )
                         if (gmailPlaceholder != null) {
                             repo.deleteTransaction(gmailPlaceholder.id)
@@ -271,8 +338,8 @@ class WalleyNotificationListenerService : NotificationListenerService() {
                         type = parsed.type.name,
                         categoryId = categoryId,
                         categoryName = categoryName,
-                        timestamp = now,
-                        dayGroup = "Hari ini",
+                        timestamp = postedAt,
+                        dayGroup = dayGroupLabel,
                         isAutoParsed = true,
                         needsReview = flaggedTopUpReviewNote != null,
                         sourceAppName = sourceLabel,
@@ -280,26 +347,24 @@ class WalleyNotificationListenerService : NotificationListenerService() {
                         note = flaggedTopUpReviewNote
                     )
                     // Satu transfer bisa dikabarkan dua notifikasi berbeda dari bank yang sama: simpan satu, pakai yang bernama.
-                    recordMutex.withLock {
-                        val twin = NotificationDedup.findSameBankTwin(repo.getAllTransactionsSnapshot(), entity)
-                        when {
-                            twin == null -> repo.insertTransaction(entity)
-                            NotificationDedup.isGenericMerchant(twin.merchant) -> repo.insertTransaction(
-                                entity.copy(
-                                    id = twin.id,
-                                    timestamp = twin.timestamp,
-                                    needsReview = entity.needsReview || twin.needsReview,
-                                    note = entity.note ?: twin.note
-                                )
+                    val twin = NotificationDedup.findSameBankTwin(repo.getAllTransactionsSnapshot(), entity)
+                    when {
+                        twin == null -> repo.insertTransaction(entity)
+                        NotificationDedup.isGenericMerchant(twin.merchant) -> repo.insertTransaction(
+                            entity.copy(
+                                id = twin.id,
+                                timestamp = twin.timestamp,
+                                dayGroup = twin.dayGroup,
+                                needsReview = entity.needsReview || twin.needsReview,
+                                note = entity.note ?: twin.note
                             )
-                        }
-                        if (twin != null) {
-                            sourceRepo.updateLastReadTime(appRule.id, now)
-                            Log.d("WalleyService", "Notifikasi kedua untuk transfer yang sama dari $sourceLabel digabung")
-                            return@launch
-                        }
+                        )
                     }
-                    sourceRepo.updateLastReadTime(appRule.id, now)
+                    sourceRepo.updateLastReadTime(appRule.id, nowWall)
+                    if (twin != null) {
+                        Log.d("WalleyService", "Notifikasi kedua untuk transfer yang sama dari $sourceLabel digabung")
+                        return@withLock
+                    }
                     if (flaggedTopUpReviewNote != null) {
                         BudgetNotifier(applicationContext).notifyNeedsReview(
                             merchant = entity.merchant,
@@ -310,19 +375,31 @@ class WalleyNotificationListenerService : NotificationListenerService() {
                     }
                     Log.d("WalleyService", "Transaksi otomatis berhasil dicatat: ${parsed.type} ${parsed.merchant} - ${parsed.amount}")
                 } else if (unparsedGmailHint != null) {
-                    val recentTxs = repo.getAllTransactionsSnapshot()
+                    val gmailSourceLabel = "Gmail • ${unparsedGmailHint.bankName}"
+                    if (isCatchUpScan && NotificationDedup.isAlreadyRecordedInDb(
+                            recentTransactions = recentTxs,
+                            rawCombined = rawCombined,
+                            parsedType = unparsedGmailHint.likelyType.name,
+                            parsedAmount = null,
+                            sourceLabel = gmailSourceLabel,
+                            postedAtMillis = postedAt
+                        )
+                    ) {
+                        Log.d("WalleyService", "Lewati catch-up Gmail terpotong karena sudah ada di database")
+                        return@withLock
+                    }
                     if (NotificationDedup.hasRecentMatchingBankTransaction(
                             recentTransactions = recentTxs,
                             bankName = unparsedGmailHint.bankName,
                             likelyType = unparsedGmailHint.likelyType.name,
-                            nowMillis = now
+                            nowMillis = postedAt
                         )
                     ) {
                         Log.d(
                             "WalleyService",
                             "Mengabaikan email Gmail terpotong (${unparsedGmailHint.bankName}) karena push notifikasi m-banking sudah tercatat"
                         )
-                        return@launch
+                        return@withLock
                     }
                     val fallbackCategory = if (unparsedGmailHint.likelyType == TransactionType.INCOME) "Pemasukan" else "Lainnya"
                     val entity = TransactionEntity(
@@ -332,22 +409,34 @@ class WalleyNotificationListenerService : NotificationListenerService() {
                         type = unparsedGmailHint.likelyType.name,
                         categoryId = resolveCategoryId(fallbackCategory),
                         categoryName = fallbackCategory,
-                        timestamp = now,
-                        dayGroup = "Hari ini",
+                        timestamp = postedAt,
+                        dayGroup = dayGroupLabel,
                         isAutoParsed = true,
                         needsReview = true,
-                        sourceAppName = "Gmail • ${unparsedGmailHint.bankName}",
-                        rawText = "$title: $text"
+                        sourceAppName = gmailSourceLabel,
+                        rawText = rawCombined
                     )
                     repo.insertTransaction(entity)
-                    sourceRepo.updateLastReadTime(appRule.id, now)
+                    sourceRepo.updateLastReadTime(appRule.id, nowWall)
                     BudgetNotifier(applicationContext).notifyNeedsReview(
                         merchant = entity.merchant,
-                        sourceName = "Gmail • ${unparsedGmailHint.bankName}",
+                        sourceName = gmailSourceLabel,
                         amount = 0.0
                     )
                     Log.d("WalleyService", "Email transaksi bank terpotong di notifikasi Gmail, ditandai Perlu Ditinjau")
                 } else {
+                    if (isCatchUpScan && NotificationDedup.isAlreadyRecordedInDb(
+                            recentTransactions = recentTxs,
+                            rawCombined = rawCombined,
+                            parsedType = TransactionType.EXPENSE.name,
+                            parsedAmount = null,
+                            sourceLabel = appRule.displayName,
+                            postedAtMillis = postedAt
+                        )
+                    ) {
+                        Log.d("WalleyService", "Lewati catch-up pengeluaran belum terparse karena sudah ada di database")
+                        return@withLock
+                    }
                     val entity = TransactionEntity(
                         id = UUID.randomUUID().toString(),
                         merchant = title.ifBlank { "Transaksi ${appRule.displayName}" },
@@ -355,15 +444,15 @@ class WalleyNotificationListenerService : NotificationListenerService() {
                         type = TransactionType.EXPENSE.name,
                         categoryId = resolveCategoryId("Lainnya"),
                         categoryName = "Lainnya",
-                        timestamp = now,
-                        dayGroup = "Hari ini",
+                        timestamp = postedAt,
+                        dayGroup = dayGroupLabel,
                         isAutoParsed = true,
                         needsReview = true,
                         sourceAppName = appRule.displayName,
-                        rawText = "$title: $text"
+                        rawText = rawCombined
                     )
                     repo.insertTransaction(entity)
-                    sourceRepo.updateLastReadTime(appRule.id, now)
+                    sourceRepo.updateLastReadTime(appRule.id, nowWall)
                     BudgetNotifier(applicationContext).notifyNeedsReview(
                         merchant = entity.merchant,
                         sourceName = appRule.displayName,
@@ -383,11 +472,27 @@ class WalleyNotificationListenerService : NotificationListenerService() {
     }
 
     companion object {
+        private const val SCAN_COOLDOWN_MS = 5_000L
         private val stateLock = Any()
-        private val connectedInstances = mutableSetOf<WalleyNotificationListenerService>()
-        private val recordMutex = Mutex()
+        private val processingMutex = Mutex()
+        private val connectedInstances = LinkedHashSet<WalleyNotificationListenerService>()
         private val _isListenerConnected = MutableStateFlow(false)
         val isListenerConnected: StateFlow<Boolean> = _isListenerConnected.asStateFlow()
+
+        @Volatile
+        private var lastCatchUpScanAtMs: Long = 0L
+
+        /**
+         * Memindai ulang notifikasi aktif di panel status jika layanan pembaca notifikasi sedang
+         * terhubung, dengan batas jeda agar tidak berulang-ulang saat pindah layar.
+         */
+        fun scanActiveNotificationsIfConnected(reason: String = "resume", force: Boolean = false) {
+            val now = System.currentTimeMillis()
+            if (!force && now - lastCatchUpScanAtMs < SCAN_COOLDOWN_MS) return
+            val instance = synchronized(stateLock) { connectedInstances.lastOrNull() } ?: return
+            lastCatchUpScanAtMs = now
+            instance.scanActiveNotifications(reason)
+        }
     }
 
 }

@@ -175,6 +175,66 @@ class NotificationDedupTest {
     }
 
     @Test
+    fun catchUpScan_skipsAlreadyRecordedTransactionInDatabase_byRawTextOrAmount() {
+        val existing = TransactionEntity(
+            id = "tx-gopay-1",
+            merchant = "Kopi Kenangan",
+            amount = 25000.0,
+            type = "EXPENSE",
+            categoryId = "cat-food",
+            categoryName = "Makan & Minum",
+            timestamp = base,
+            dayGroup = "Hari ini",
+            isAutoParsed = true,
+            needsReview = false,
+            sourceAppName = "GoPay",
+            rawText = "GoPay: Pembayaran Rp25.000 ke Kopi Kenangan berhasil"
+        )
+
+        // Teks mentah identik dalam 10 menit -> dianggap sudah tercatat
+        assertTrue(
+            NotificationDedup.isAlreadyRecordedInDb(
+                recentTransactions = listOf(existing),
+                rawCombined = "GoPay: Pembayaran Rp25.000 ke Kopi Kenangan berhasil",
+                parsedType = "EXPENSE",
+                parsedAmount = 25000.0,
+                sourceLabel = "GoPay",
+                postedAtMillis = base + 30_000
+            )
+        )
+
+        // Bank sama (Livin' vs Gmail Bank Mandiri) dengan nominal sama dalam 2 menit -> sudah tercatat
+        val livinExisting = existing.copy(
+            id = "tx-livin-1",
+            sourceAppName = "Livin' by Mandiri",
+            rawText = "Livin': Transfer Rp50.000 berhasil",
+            amount = 50000.0
+        )
+        assertTrue(
+            NotificationDedup.isAlreadyRecordedInDb(
+                recentTransactions = listOf(livinExisting),
+                rawCombined = "Bank Mandiri: Bukti transfer Rp50.000",
+                parsedType = "EXPENSE",
+                parsedAmount = 50000.0,
+                sourceLabel = "Gmail • Bank Mandiri",
+                postedAtMillis = base + 45_000
+            )
+        )
+
+        // Transaksi baru berbeda nominal atau waktu jauh -> tetap harus dicatat saat catch-up
+        assertFalse(
+            NotificationDedup.isAlreadyRecordedInDb(
+                recentTransactions = listOf(existing),
+                rawCombined = "GoPay: Pembayaran Rp18.000 ke Indomaret berhasil",
+                parsedType = "EXPENSE",
+                parsedAmount = 18000.0,
+                sourceLabel = "GoPay",
+                postedAtMillis = base + 60_000
+            )
+        )
+    }
+
+    @Test
     fun storage_roundTripsAndDropsOldEvents() {
         val keep = event(key = "a\tb\nc", postTime = base)
         val old = event(key = "old", postTime = base - 2 * NotificationDedup.RETENTION_MS)
