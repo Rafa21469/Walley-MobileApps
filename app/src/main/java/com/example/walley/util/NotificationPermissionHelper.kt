@@ -20,7 +20,7 @@ object NotificationPermissionHelper {
     fun isNotificationAccessGranted(context: Context): Boolean {
         val packageName = context.packageName
         val flat = Settings.Secure.getString(context.contentResolver, "enabled_notification_listeners")
-        return flat != null && flat.contains(packageName)
+        return ListenerAccess.isGranted(flat, packageName)
     }
 
     /**
