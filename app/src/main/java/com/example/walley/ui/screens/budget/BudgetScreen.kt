@@ -36,6 +36,8 @@ import com.example.walley.model.TransactionType
 import com.example.walley.ui.components.BudgetLimitDialog
 import com.example.walley.ui.screens.transactions.TransactionsViewModel
 import com.example.walley.ui.components.AmountVisibilityButton
+import com.example.walley.ui.components.CategoryTile
+import com.example.walley.ui.components.categoryIconRes
 import com.example.walley.ui.components.shownRupiah
 import com.example.walley.ui.theme.*
 import com.example.walley.util.BudgetForecast
@@ -539,7 +541,7 @@ internal fun CategoryBudgetRow(item: CategoryBudget) {
             .padding(16.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        IconTile(categoryIconFor(item.categoryName), item.categoryName, IconTileCyan, IconTileTint)
+        CategoryTile(categoryIconRes(item.categoryName, emptyList()), item.categoryName)
         Spacer(modifier = Modifier.width(12.dp))
         Column(modifier = Modifier.weight(1f)) {
             // Nama dan nominal utama sejajar; jika tidak muat, nominal turun utuh (sudah berlabel).
@@ -774,16 +776,6 @@ private fun levelColor(level: BudgetLevel): Color = when (level) {
     BudgetLevel.SAFE -> WalleyCyan
     BudgetLevel.NEAR_LIMIT -> BadgeReviewText
     BudgetLevel.OVER_LIMIT -> ExpenseRed
-}
-
-/** Ikon kategori yang sama dengan halaman Ringkasan. */
-@DrawableRes
-private fun categoryIconFor(categoryName: String): Int = when (categoryName) {
-    "Makan & Minum" -> R.drawable.ic_soup
-    "Transport" -> R.drawable.ic_car_front
-    "Belanja" -> R.drawable.ic_handbag
-    "Hiburan" -> R.drawable.ic_gamepad
-    else -> R.drawable.ic_more_horizontal
 }
 
 

@@ -142,6 +142,27 @@ val IconTileTint: Color
     @Composable @ReadOnlyComposable
     get() = if (isWalleyDark) Color(0xFFE4E4E7) else WalleyCyan
 
+/** Latar halaman "Pilih Kategori" dan kotak kelompok di dalamnya. */
+val CategoryPageBg: Color
+    @Composable @ReadOnlyComposable
+    get() = if (isWalleyDark) DarkBackgroundFixed else LightCardFixed
+
+val CategoryGroupBg: Color
+    @Composable @ReadOnlyComposable
+    get() = if (isWalleyDark) DarkCardFixed else LightBackgroundFixed
+
+/** Kotak tombol "Semua" di pemilih kategori: navy di mode terang, cyan gelap di mode gelap. */
+val MoreTileFill: Color
+    @Composable @ReadOnlyComposable
+    get() = if (isWalleyDark) Color(0xFF0E3A44) else WalleyNavyFixed
+
+val OnMoreTileFill: Color
+    @Composable @ReadOnlyComposable
+    get() = if (isWalleyDark) WalleyCyan else Color.White
+
+/** Pesan kesalahan di atas kartu hero yang selalu gelap. */
+val ErrorOnHero = Color(0xFFFCA5A5)
+
 /** Tombol tambah (FAB): lime di mode terang, putih di mode gelap supaya tidak bersaing dengan aksen cyan. */
 val FabFill: Color
     @Composable @ReadOnlyComposable

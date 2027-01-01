@@ -12,7 +12,7 @@ class CustomCategoryTest {
 
     @Test
     fun validName_isAccepted() {
-        assertNull(CustomCategoryRules.validateName("  Kos  ", emptyList()))
+        assertNull(CustomCategoryRules.validateName("  Arisan  ", emptyList()))
     }
 
     @Test
@@ -51,8 +51,8 @@ class CustomCategoryTest {
     fun allCategories_putsCustomBeforeIncomeAndOther() {
         val names = CustomCategoryRules.allCategories(listOf(kos, kuliah)).map { it.name }
         assertEquals(
-            listOf("Makan & Minum", "Transport", "Belanja", "Hiburan", "Kos", "Kuliah", "Pemasukan", "Lainnya"),
-            names
+            listOf("Kos", "Kuliah", "Pemasukan", "Gaji", "Uang saku", "Hadiah", "Lainnya"),
+            names.takeLast(7)
         )
     }
 

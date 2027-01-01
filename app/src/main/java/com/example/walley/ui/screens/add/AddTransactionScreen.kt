@@ -6,7 +6,6 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -17,14 +16,14 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.example.walley.model.Category
+import com.example.walley.model.CustomCategoryRules
 import com.example.walley.model.TransactionType
-import com.example.walley.ui.components.SlidingSegmentedControl
-import com.example.walley.ui.components.ThousandsSeparatorTransformation
+import com.example.walley.ui.components.AmountHeroCard
+import com.example.walley.ui.components.FormCard
+import com.example.walley.ui.components.FormTextField
 import com.example.walley.ui.components.TransactionDateTimeField
 import com.example.walley.ui.components.WalleyIcons
 import com.example.walley.ui.components.CategoryPicker
@@ -51,6 +50,11 @@ fun AddTransactionScreen(
     var selectedCategory by remember { mutableStateOf("Makan & Minum") }
     var selectedType by remember { mutableStateOf(TransactionType.EXPENSE) }
     var note by remember { mutableStateOf("") }
+    val transactions by viewModel.transactionsState.collectAsState()
+    // Dipakai untuk mendahulukan kategori yang sering dicatat.
+    val categoryUsage = remember(transactions, selectedType) {
+        transactions.filter { it.type == selectedType && !it.needsReview }.groupingBy { it.categoryName }.eachCount()
+    }
     var amountError by remember { mutableStateOf<String?>(null) }
     // Bawaan: waktu saat form dibuka (perilaku lama); bisa diganti lewat pemilih tanggal & jam.
     var selectedTimestamp by remember { mutableStateOf(System.currentTimeMillis()) }
@@ -59,7 +63,7 @@ fun AddTransactionScreen(
     Scaffold(
         topBar = {
             TopAppBar(
-                title = { Text("Tambah Transaksi Manual", color = TextDarkPrimary, fontSize = 20.sp, fontWeight = FontWeight.Bold) },
+                title = { Text("Tambah Transaksi", color = TextDarkPrimary, fontSize = 20.sp, fontWeight = FontWeight.Bold) },
                 navigationIcon = {
                     IconButton(onClick = onBack) {
                         Icon(WalleyIcons.ChevronLeft, contentDescription = "Kembali", tint = TextDarkPrimary)
@@ -110,93 +114,47 @@ fun AddTransactionScreen(
                 .verticalScroll(rememberScrollState())
                 .padding(16.dp)
         ) {
-            // Jenis Transaksi Segmented Control
-            Text("Jenis Transaksi", color = TextDarkSecondary, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
-            Spacer(modifier = Modifier.height(6.dp))
-            SlidingSegmentedControl(
-                options = listOf("Pengeluaran", "Pemasukan"),
-                selectedIndex = if (selectedType == TransactionType.INCOME) 1 else 0,
-                onSelect = { index ->
+            AmountHeroCard(
+                typeOptions = listOf("Pengeluaran", "Pemasukan"),
+                selectedType = if (selectedType == TransactionType.INCOME) 1 else 0,
+                onTypeSelect = { index ->
+                    val wasIncome = CustomCategoryRules.isIncomeCategory(selectedCategory, viewModel.customCategories.value)
                     if (index == 1) {
                         selectedType = TransactionType.INCOME
-                        selectedCategory = "Pemasukan"
+                        if (!wasIncome) selectedCategory = CustomCategoryRules.INCOME
                     } else {
                         selectedType = TransactionType.EXPENSE
-                        if (selectedCategory == "Pemasukan") {
-                            selectedCategory = "Makan & Minum"
-                        }
+                        if (wasIncome) selectedCategory = "Makan & Minum"
                     }
-                }
-            )
-
-            Spacer(modifier = Modifier.height(16.dp))
-
-            // Nominal
-            Text("Nominal (Rp)", color = TextDarkSecondary, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
-            Spacer(modifier = Modifier.height(6.dp))
-            OutlinedTextField(
-                value = amountText,
-                onValueChange = {
-                    amountText = AmountInput.clean(it)
+                },
+                amountText = amountText,
+                onAmountChange = {
+                    amountText = it
                     amountError = null
                 },
-                isError = amountError != null,
-                supportingText = amountError?.let { err -> { Text(err, color = ExpenseRed, fontSize = 12.sp) } },
-                singleLine = true,
-                visualTransformation = ThousandsSeparatorTransformation,
-                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                placeholder = { Text("0", color = TextDarkMuted) },
-                modifier = Modifier.fillMaxWidth(),
-                colors = OutlinedTextFieldDefaults.colors(
-                    focusedTextColor = TextDarkPrimary,
-                    unfocusedTextColor = TextDarkPrimary,
-                    focusedContainerColor = WalleyCardWhite,
-                    unfocusedContainerColor = WalleyCardWhite,
-                    focusedBorderColor = WalleyCyan,
-                    unfocusedBorderColor = WalleyCardBorder
-                ),
-                shape = RoundedCornerShape(12.dp)
+                errorText = amountError
             )
 
             Spacer(modifier = Modifier.height(16.dp))
 
-            // Merchant / Keterangan
-            Text("Merchant / Deskripsi", color = TextDarkSecondary, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
-            Spacer(modifier = Modifier.height(6.dp))
-            OutlinedTextField(
-                value = merchant,
-                onValueChange = { merchant = it },
-                placeholder = { Text("misal: Warkop Pak Ndut / Honor Freelance", color = TextDarkMuted) },
-                modifier = Modifier.fillMaxWidth(),
-                colors = OutlinedTextFieldDefaults.colors(
-                    focusedTextColor = TextDarkPrimary,
-                    unfocusedTextColor = TextDarkPrimary,
-                    focusedContainerColor = WalleyCardWhite,
-                    unfocusedContainerColor = WalleyCardWhite,
-                    focusedBorderColor = WalleyCyan,
-                    unfocusedBorderColor = WalleyCardBorder
-                ),
-                shape = RoundedCornerShape(12.dp)
-            )
-
-            Spacer(modifier = Modifier.height(16.dp))
-
-            // Kategori Grid
-            Text("Kategori", color = TextDarkSecondary, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
-            Spacer(modifier = Modifier.height(8.dp))
-            
             val customCategories by viewModel.customCategories.collectAsState()
-            CategoryPicker(
-                selectedCategory = selectedCategory,
-                onSelect = { selectedCategory = it },
-                customCategories = customCategories,
-                onAddCategory = { name, icon -> viewModel.addCustomCategory(name, icon) },
-                onDeleteCategory = { viewModel.deleteCustomCategory(it) }
-            )
+            FormCard {
+                Text("Kategori", color = TextDarkPrimary, fontSize = 15.sp, fontWeight = FontWeight.Bold)
+                Spacer(modifier = Modifier.height(10.dp))
+                CategoryPicker(
+                    selectedCategory = selectedCategory,
+                    onSelect = { selectedCategory = it },
+                    isIncome = selectedType == TransactionType.INCOME,
+                    usage = categoryUsage,
+                    customCategories = customCategories,
+                    onAddCategory = { name, icon -> viewModel.addCustomCategory(name, icon) },
+                    onDeleteCategory = { viewModel.deleteCustomCategory(it) }
+                )
+            }
 
             Spacer(modifier = Modifier.height(16.dp))
 
-            // Tanggal & jam (bawaan: sekarang)
+            // Tanggal & jam
             TransactionDateTimeField(
                 timestamp = selectedTimestamp,
                 onTimestampChange = {
@@ -208,24 +166,21 @@ fun AddTransactionScreen(
 
             Spacer(modifier = Modifier.height(16.dp))
 
-            // Catatan
-            Text("Catatan (Opsional)", color = TextDarkSecondary, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
-            Spacer(modifier = Modifier.height(6.dp))
-            OutlinedTextField(
-                value = note,
-                onValueChange = { note = it },
-                placeholder = { Text("Tambahkan catatan opsional...", color = TextDarkMuted) },
-                modifier = Modifier.fillMaxWidth(),
-                colors = OutlinedTextFieldDefaults.colors(
-                    focusedTextColor = TextDarkPrimary,
-                    unfocusedTextColor = TextDarkPrimary,
-                    focusedContainerColor = WalleyCardWhite,
-                    unfocusedContainerColor = WalleyCardWhite,
-                    focusedBorderColor = WalleyCyan,
-                    unfocusedBorderColor = WalleyCardBorder
-                ),
-                shape = RoundedCornerShape(12.dp)
-            )
+            FormCard {
+                FormTextField(
+                    label = "Merchant / deskripsi",
+                    value = merchant,
+                    onValueChange = { merchant = it },
+                    placeholder = "misal: Warkop Pak Ndut"
+                )
+                HorizontalDivider(color = WalleyCardBorder, modifier = Modifier.padding(vertical = 12.dp))
+                FormTextField(
+                    label = "Catatan (opsional)",
+                    value = note,
+                    onValueChange = { note = it },
+                    placeholder = "Tambahkan catatan"
+                )
+            }
 
             Spacer(modifier = Modifier.height(30.dp))
         }

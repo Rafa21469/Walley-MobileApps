@@ -143,7 +143,7 @@ fun BudgetLimitDialog(
                                     }
                                     CategoryLimitRow(
                                         name = name,
-                                        iconRes = categoryIconFor(name),
+                                        iconRes = categoryIconRes(name, emptyList()),
                                         value = categoryTexts[name].orEmpty(),
                                         onValueChange = { categoryTexts[name] = it },
                                         isError = form.isCategoryInvalid(name),
@@ -360,20 +360,7 @@ private fun CategoryLimitRow(
             .background(WalleyCardWhite)
             .padding(horizontal = 12.dp, vertical = 12.dp)
     ) {
-        Box(
-            contentAlignment = Alignment.Center,
-            modifier = Modifier
-                .size(40.dp)
-                .clip(RoundedCornerShape(12.dp))
-                .background(BadgeManualBg)
-        ) {
-            Icon(
-                painter = painterResource(iconRes),
-                contentDescription = name,
-                tint = TextDarkPrimary,
-                modifier = Modifier.size(20.dp)
-            )
-        }
+        CategoryTile(iconRes, contentDescription = null)
         Spacer(modifier = Modifier.width(12.dp))
         Column(modifier = Modifier.weight(1f)) {
             Text(
@@ -500,16 +487,6 @@ private fun DialogActions(
             Text("Simpan", fontSize = 15.sp, fontWeight = FontWeight.Bold, maxLines = 1, softWrap = false)
         }
     }
-}
-
-/** Ikon kategori yang sama dengan kartu kategori di halaman Ringkasan. */
-@DrawableRes
-private fun categoryIconFor(categoryName: String): Int = when (categoryName) {
-    "Makan & Minum" -> R.drawable.ic_soup
-    "Transport" -> R.drawable.ic_car_front
-    "Belanja" -> R.drawable.ic_handbag
-    "Hiburan" -> R.drawable.ic_gamepad
-    else -> R.drawable.ic_more_horizontal
 }
 
 /** Warna merah lembut untuk teks/indikator di atas latar navy (sama dengan "Selisih bersih" negatif di Ringkasan). */

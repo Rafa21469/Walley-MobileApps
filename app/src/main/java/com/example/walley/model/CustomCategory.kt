@@ -39,7 +39,7 @@ object CustomCategoryRules {
         return when {
             name.isEmpty() -> "Nama kategori belum diisi"
             name.length > MAX_NAME_LENGTH -> "Nama maksimal $MAX_NAME_LENGTH karakter"
-            Category.DEFAULT_CATEGORIES.any { it.name.equals(name, ignoreCase = true) } ->
+            (Category.DEFAULT_CATEGORIES + Category.EXTRA_CATEGORIES).any { it.name.equals(name, ignoreCase = true) } ->
                 "Kategori \"$name\" sudah ada"
             existing.any { it.name.equals(name, ignoreCase = true) } -> "Kategori \"$name\" sudah ada"
             existing.size >= MAX_CUSTOM_CATEGORIES -> "Maksimal $MAX_CUSTOM_CATEGORIES kategori buatan sendiri"
@@ -48,14 +48,35 @@ object CustomCategoryRules {
     }
 
     /**
-     * Daftar kategori untuk pilihan di layar: kategori pengeluaran bawaan, lalu kategori kustom,
-     * lalu "Pemasukan" dan "Lainnya" di akhir (sama seperti urutan sebelumnya).
+     * Kategori bawaan untuk satu jenis transaksi, "Lainnya" di akhir. Jika pengguna sudah punya kategori
+     * buatan dengan nama yang sama (dibuat sebelum kategori bawaan ditambah), milik pengguna yang dipakai.
      */
+    fun builtInFor(isIncome: Boolean, custom: List<CustomCategory>): List<Category> {
+        val all = (Category.DEFAULT_CATEGORIES + Category.EXTRA_CATEGORIES)
+            .filter { it.isIncome == isIncome }
+            .filterNot { c -> custom.any { it.name.equals(c.name, ignoreCase = true) } }
+        return all.filter { it.name != OTHER } + all.filter { it.name == OTHER }
+    }
+
+    /** True jika [name] adalah kategori pemasukan bawaan dan bukan kategori buatan pengguna. */
+    fun isIncomeCategory(name: String, custom: List<CustomCategory>): Boolean =
+        builtInFor(isIncome = true, custom).any { it.name.equals(name.trim(), ignoreCase = true) }
+
+    /** Semua kategori: pengeluaran bawaan, buatan pengguna, pemasukan, lalu "Lainnya" di akhir. */
     fun allCategories(custom: List<CustomCategory>): List<Category> {
-        val defaults = Category.DEFAULT_CATEGORIES
-        val tail = defaults.filter { it.name == OTHER || it.isIncome }
-        val head = defaults - tail.toSet()
-        return head + custom.map { it.toCategory() } + tail
+        val expense = builtInFor(isIncome = false, custom)
+        return expense.filter { it.name != OTHER } + custom.map { it.toCategory() } +
+            builtInFor(isIncome = true, custom) + expense.filter { it.name == OTHER }
+    }
+
+    /**
+     * Kategori untuk lembar filter: enam kategori utama dan buatan pengguna selalu ada, kategori tambahan
+     * hanya jika namanya ada di [usedNames], supaya daftarnya tidak terlalu panjang.
+     */
+    fun filterCategories(custom: List<CustomCategory>, usedNames: Set<String>): List<Category> {
+        val used = usedNames.map { it.trim().lowercase() }.toSet()
+        val extraIds = Category.EXTRA_CATEGORIES.map { it.id }.toSet()
+        return allCategories(custom).filter { it.id !in extraIds || it.name.lowercase() in used }
     }
 
     /** Id kategori untuk [name] (bawaan atau kustom); tidak dikenal = "Lainnya". */

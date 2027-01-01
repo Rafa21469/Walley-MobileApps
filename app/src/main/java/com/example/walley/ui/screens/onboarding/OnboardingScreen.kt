@@ -31,6 +31,7 @@ import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.walley.R
+import com.example.walley.ui.components.CategoryTile
 import com.example.walley.model.StorageMode
 import com.example.walley.ui.auth.AuthUiState
 import com.example.walley.ui.components.WalleyIcons
@@ -696,20 +697,7 @@ private fun NotificationIntroStep(
                         verticalAlignment = Alignment.CenterVertically,
                         modifier = Modifier.weight(1f)
                     ) {
-                        Surface(
-                            shape = RoundedCornerShape(12.dp),
-                            color = IconTileCyan,
-                            modifier = Modifier.size(40.dp)
-                        ) {
-                            Box(contentAlignment = Alignment.Center) {
-                                Icon(
-                                    painter = painterResource(id = R.drawable.ic_utensils),
-                                    contentDescription = null,
-                                    tint = IconTileTint,
-                                    modifier = Modifier.size(20.dp)
-                                )
-                            }
-                        }
+                        CategoryTile(R.drawable.cat_makan, contentDescription = null)
                         Spacer(modifier = Modifier.width(12.dp))
                         Column {
                             Text(

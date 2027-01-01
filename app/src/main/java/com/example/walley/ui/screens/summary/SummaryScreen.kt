@@ -34,6 +34,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.geometry.Offset
@@ -49,7 +50,12 @@ import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.viewmodel.compose.viewModel
+import androidx.annotation.DrawableRes
 import com.example.walley.R
+import com.example.walley.model.Category
+import com.example.walley.model.CustomCategoryRules
+import com.example.walley.ui.components.CategoryImage
+import com.example.walley.ui.components.CategoryTile
 import com.example.walley.model.TransactionType
 import com.example.walley.ui.components.AmountVisibilityButton
 import com.example.walley.ui.components.shownRupiah
@@ -126,7 +132,10 @@ fun SummaryScreen(
     // Data daftar "Per kategori" untuk bulan terpilih (tampilan saja; Batas anggaran tetap pakai expenseByCategory).
     val customCategories by viewModel.customCategories.collectAsState()
     val categoryShares = remember(expenseByCategory, customCategories) {
-        CategoryBreakdown.build(expenseByCategory, customCategories.map { it.name })
+        CategoryBreakdown.build(
+            expenseByCategory,
+            CustomCategoryRules.allCategories(customCategories).map { it.name }
+        )
     }
     val totalIncome = remember(filteredTransactions) {
         filteredTransactions
@@ -187,16 +196,6 @@ fun SummaryScreen(
                     }
                 }
             }
-        )
-    }
-
-    val categoryList = remember {
-        listOf(
-            "Makan & Minum" to R.drawable.ic_soup,
-            "Transport" to R.drawable.ic_car_front,
-            "Belanja" to R.drawable.ic_handbag,
-            "Hiburan" to R.drawable.ic_gamepad,
-            "Lainnya" to R.drawable.ic_more_horizontal
         )
     }
 
@@ -365,7 +364,6 @@ fun SummaryScreen(
             item {
                 var donutMode by remember { mutableIntStateOf(0) }
                 val darkChart = isWalleyDark
-                val iconByCategory = categoryList.toMap()
 
                 val incomeShares = remember(filteredTransactions) {
                     SummaryDonutData.incomeBySource(
@@ -414,7 +412,8 @@ fun SummaryScreen(
                                         DonutSegment(
                                             share = share,
                                             color = categoryColor(share.name, darkChart),
-                                            iconRes = iconByCategory[share.name] ?: categoryIconRes(share.name, customCategories)
+                                            iconRes = categoryIconRes(share.name, customCategories),
+                                            isIllustration = true
                                         )
                                     },
                                     selectedIndex = selectedIndex,
@@ -430,7 +429,7 @@ fun SummaryScreen(
                                 DonutEmptyText("Terbesar: ${largest.name}, ${largest.percentLabel} dari pengeluaran")
                                 categoryShares.forEachIndexed { index, share ->
                                     CategoryProgressRow(
-                                        iconByCategory[share.name] ?: categoryIconRes(share.name, customCategories),
+                                        categoryIconRes(share.name, customCategories),
                                         share.name,
                                         shownRupiah(share.amount),
                                         share.percentLabel,
@@ -657,20 +656,7 @@ fun SummaryScreen(
                             val color = categoryColor(tx.categoryName, isWalleyDark)
                             val dateLabel = if (tx.timestamp > 0L) dateFormat.format(java.util.Date(tx.timestamp)) else tx.dayGroup
                             Row(verticalAlignment = Alignment.CenterVertically) {
-                                Box(
-                                    contentAlignment = Alignment.Center,
-                                    modifier = Modifier
-                                        .size(36.dp)
-                                        .clip(RoundedCornerShape(10.dp))
-                                        .background(color.copy(alpha = 0.12f))
-                                ) {
-                                    Icon(
-                                        painter = painterResource(categoryIconRes(tx.categoryName, customCategories)),
-                                        contentDescription = tx.categoryName,
-                                        tint = color,
-                                        modifier = Modifier.size(18.dp)
-                                    )
-                                }
+                                CategoryTile(categoryIconRes(tx.categoryName, customCategories), contentDescription = tx.categoryName)
                                 Spacer(modifier = Modifier.width(12.dp))
                                 Column(modifier = Modifier.weight(1f)) {
                                     Text(
@@ -810,6 +796,11 @@ fun SummaryScreen(
     }
 }
 
+/** Warna kategori bawaan tambahan, diambil dari [Category.EXTRA_CATEGORIES]. */
+private val extraCategoryColors: Map<String, Color> = Category.EXTRA_CATEGORIES.associate {
+    it.name.lowercase() to Color(android.graphics.Color.parseColor(it.colorHex))
+}
+
 /** Warna tiap kategori, dipakai bersama oleh grafik donat dan daftar kategori. */
 private val CustomCategoryColors = listOf(
     Color(0xFF14B8A6),
@@ -828,7 +819,7 @@ private fun categoryColor(name: String, dark: Boolean = false): Color {
     return if (dark) androidx.compose.ui.graphics.lerp(base, Color(0xFF8A8A92), 0.30f) else base
 }
 
-private fun categoryBaseColor(name: String): Color = when {
+private fun categoryBaseColor(name: String): Color = extraCategoryColors[name.trim().lowercase()] ?: when {
     name.contains("Makan", ignoreCase = true) || name.contains("Minum", ignoreCase = true) -> WalleyCyan
     name.contains("Hiburan", ignoreCase = true) -> Color(0xFFF59E0B)
     name.contains("Belanja", ignoreCase = true) -> Color(0xFF8B5CF6)
@@ -846,7 +837,9 @@ private fun categoryBaseColor(name: String): Color = when {
 private data class DonutSegment(
     val share: CategoryShare,
     val color: Color,
-    val iconRes: Int
+    val iconRes: Int,
+    /** True untuk ilustrasi kategori yang sudah berwarna sendiri (tanpa tint). */
+    val isIllustration: Boolean = false
 )
 
 /** Warna sumber pemasukan: cyan untuk sumber terbesar, lalu warna lain yang tetap mudah dibedakan. */
@@ -986,12 +979,17 @@ private fun SummaryDonut(
                         }
                 ) {
                     Box(contentAlignment = Alignment.Center) {
-                        Icon(
-                            painter = painterResource(seg.iconRes),
-                            contentDescription = seg.share.name,
-                            tint = seg.color.copy(alpha = (alphas[index].value * 1.2f).coerceAtMost(1f)),
-                            modifier = Modifier.size(16.dp)
-                        )
+                        val iconAlpha = (alphas[index].value * 1.2f).coerceAtMost(1f)
+                        if (seg.isIllustration) {
+                            CategoryImage(seg.iconRes, seg.share.name, 20.dp, Modifier.alpha(iconAlpha))
+                        } else {
+                            Icon(
+                                painter = painterResource(seg.iconRes),
+                                contentDescription = seg.share.name,
+                                tint = seg.color.copy(alpha = iconAlpha),
+                                modifier = Modifier.size(16.dp)
+                            )
+                        }
                     }
                 }
             }
@@ -1086,7 +1084,7 @@ private fun DonutEmptyText(text: String) {
 
 @Composable
 fun CategoryProgressRow(
-    iconResId: Int?,
+    @DrawableRes iconResId: Int,
     title: String,
     amountStr: String,
     pctStr: String,
@@ -1109,12 +1107,7 @@ fun CategoryProgressRow(
             verticalAlignment = Alignment.CenterVertically
         ) {
             Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.weight(1f)) {
-                Icon(
-                    painter = painterResource(iconResId ?: R.drawable.ic_more_horizontal),
-                    contentDescription = title,
-                    modifier = Modifier.size(16.dp),
-                    tint = color
-                )
+                CategoryImage(iconResId, contentDescription = null, size = 24.dp)
                 Spacer(modifier = Modifier.width(8.dp))
                 Text(
                     title,

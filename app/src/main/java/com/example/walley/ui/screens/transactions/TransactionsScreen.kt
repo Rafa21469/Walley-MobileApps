@@ -38,7 +38,7 @@ import com.example.walley.ui.components.TransactionCalendarSheet
 import com.example.walley.ui.components.monthOffsetOf
 import com.example.walley.ui.components.NotificationPermissionDialog
 import com.example.walley.ui.components.TransactionFilterSheet
-import com.example.walley.ui.components.customCategoryIconRes
+import com.example.walley.ui.components.CategoryTile
 import com.example.walley.ui.components.categoryIconRes
 import com.example.walley.model.CustomCategory
 import com.example.walley.model.CustomCategoryRules
@@ -170,7 +170,10 @@ fun TransactionsScreen(
             onFilterChange = viewModel::updateTransactionFilter,
             onReset = viewModel::resetTransactionFilter,
             onDismiss = { showFilterSheet = false },
-            categories = CustomCategoryRules.allCategories(customCategories)
+            categories = CustomCategoryRules.filterCategories(
+                customCategories,
+                transactions.map { it.categoryName }.toSet() + transactionFilter.categories
+            )
         )
     }
 
@@ -580,20 +583,7 @@ fun TransactionItemRow(
             modifier = Modifier.weight(1f)
         ) {
             // Ikon kategori (sama dengan ikon di pemilih kategori)
-            Box(
-                contentAlignment = Alignment.Center,
-                modifier = Modifier
-                    .size(40.dp)
-                    .clip(RoundedCornerShape(12.dp))
-                    .background(IconTileCyan)
-            ) {
-                Icon(
-                    painter = painterResource(categoryIconRes(transaction.categoryName, customCategories)),
-                    contentDescription = null,
-                    tint = IconTileTint,
-                    modifier = Modifier.size(20.dp)
-                )
-            }
+            CategoryTile(categoryIconRes(transaction.categoryName, customCategories), contentDescription = null)
 
             Spacer(modifier = Modifier.width(14.dp))
 

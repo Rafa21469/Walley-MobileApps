@@ -74,7 +74,11 @@ fun SlidingSegmentedControl(
     fontWeight: FontWeight = FontWeight.Bold,
     unselectedTextColor: Color = TextDarkPrimary,
     outerRadius: Dp = 12.dp,
-    innerRadius: Dp = 8.dp
+    innerRadius: Dp = 8.dp,
+    containerColor: Color = WalleyCardWhite,
+    borderColor: Color = WalleyCardBorder,
+    selectedColor: Color = SelectedFill,
+    selectedTextColor: Color = OnSelectedFill
 ) {
     val count = options.size
     val lastIndex = (count - 1).toFloat()
@@ -110,8 +114,8 @@ fun SlidingSegmentedControl(
         modifier = modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(outerRadius))
-            .background(WalleyCardWhite)
-            .border(1.dp, WalleyCardBorder, RoundedCornerShape(outerRadius))
+            .background(containerColor)
+            .border(1.dp, borderColor, RoundedCornerShape(outerRadius))
             .padding(4.dp)
     ) {
         val segmentWidthPx = constraints.maxWidth / count.toFloat()
@@ -168,7 +172,7 @@ fun SlidingSegmentedControl(
                 .width(segmentWidth)
                 .height(itemHeight)
                 .clip(RoundedCornerShape(innerRadius))
-                .background(SelectedFill)
+                .background(selectedColor)
                 .clearAndSetSemantics { }
         ) {
             Row(
@@ -184,7 +188,7 @@ fun SlidingSegmentedControl(
                             .weight(1f)
                             .height(itemHeight)
                     ) {
-                        Text(text = label, color = OnSelectedFill, fontSize = fontSize, fontWeight = fontWeight)
+                        Text(text = label, color = selectedTextColor, fontSize = fontSize, fontWeight = fontWeight)
                     }
                 }
             }
