@@ -11,6 +11,7 @@ import android.os.PowerManager
 import android.provider.Settings
 import android.service.notification.NotificationListenerService
 import android.util.Log
+import androidx.activity.result.ActivityResultLauncher
 import androidx.core.content.ContextCompat
 import com.example.walley.service.WalleyNotificationListenerService
 
@@ -65,8 +66,44 @@ object NotificationPermissionHelper {
     }
 
     /**
-     * Membuka halaman Info Aplikasi Walley (Baterai -> Tidak dibatasi) tanpa memerlukan
-     * izin sensitif REQUEST_IGNORE_BATTERY_OPTIMIZATIONS.
+     * Intent pop-up resmi 1-klik Android untuk membebaskan Walley dari penghemat baterai.
+     */
+    fun buildRequestIgnoreBatteryOptimizationsIntent(context: Context): Intent =
+        Intent(
+            Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS,
+            Uri.fromParts("package", context.packageName, null)
+        )
+
+    /**
+     * Mengubah status pembatasan baterai secara bebas oleh pengguna:
+     * - Jika sedang dibatasi/dioptimalkan (OFF): memunculkan pop-up sistem 1-klik langsung di layar.
+     * - Jika sudah tidak dibatasi (ON): membuka Info Aplikasi agar pengguna bebas mengembalikannya
+     *   ke mode Dioptimalkan kapan saja.
+     */
+    fun toggleBatteryOptimization(
+        context: Context,
+        launcher: ActivityResultLauncher<Intent>? = null
+    ) {
+        if (isIgnoringBatteryOptimizations(context)) {
+            openBatteryOptimizationSettings(context)
+            return
+        }
+        val requestIntent = buildRequestIgnoreBatteryOptimizationsIntent(context)
+        val launched = runCatching {
+            if (launcher != null) {
+                launcher.launch(requestIntent)
+            } else {
+                requestIntent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                context.startActivity(requestIntent)
+            }
+        }.isSuccess
+        if (!launched) {
+            openBatteryOptimizationSettings(context)
+        }
+    }
+
+    /**
+     * Membuka halaman Info Aplikasi Walley (Baterai -> Dioptimalkan / Tidak dibatasi).
      */
     fun openBatteryOptimizationSettings(context: Context) {
         val appDetailsIntent = Intent(

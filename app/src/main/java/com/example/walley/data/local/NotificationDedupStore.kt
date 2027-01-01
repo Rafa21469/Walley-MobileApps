@@ -13,10 +13,14 @@ class NotificationDedupStore(context: Context) {
     private val prefs = context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
 
     /** true jika [event] kembar dengan notifikasi yang sudah dicatat; jika tidak, jejaknya disimpan. */
-    fun checkAndRecord(event: NotificationEvent): Boolean = synchronized(LOCK) {
+    fun checkAndRecord(
+        event: NotificationEvent,
+        nowMillis: Long = System.currentTimeMillis()
+    ): Boolean = synchronized(LOCK) {
+        val effectiveNow = maxOf(nowMillis, event.postTime)
         val recent = NotificationDedup.prune(
             NotificationDedup.deserialize(prefs.getString(KEY_EVENTS, "") ?: ""),
-            now = event.postTime
+            now = effectiveNow
         )
         if (NotificationDedup.isDuplicate(event, recent)) return true
         prefs.edit().putString(KEY_EVENTS, NotificationDedup.serialize(recent + event)).apply()

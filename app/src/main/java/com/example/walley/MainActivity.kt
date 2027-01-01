@@ -12,6 +12,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import com.example.walley.notification.BudgetNotifier
+import com.example.walley.service.WalleyNotificationListenerService
 import com.example.walley.ui.navigation.WalleyMainApp
 import com.example.walley.ui.screens.splash.SplashScreen
 import com.example.walley.ui.screens.transactions.TransactionsViewModel
@@ -49,8 +50,10 @@ class MainActivity : ComponentActivity() {
         // Jika aplikasi kembali aktif setelah melewati tengah malam, label
         // "Hari ini"/"Kemarin" dihitung ulang. Hari yang sama tidak memicu apa pun.
         transactionsViewModel.refreshDayLabels()
-        // Pastikan NotificationListenerService terikat kembali jika sempat terputus oleh sistem.
+        // Pastikan NotificationListenerService terikat kembali jika sempat terputus oleh sistem,
+        // dan pindai notifikasi aktif di panel jika ada transaksi yang masuk saat aplikasi tidur.
         NotificationPermissionHelper.requestNotificationListenerRebind(this)
+        WalleyNotificationListenerService.scanActiveNotificationsIfConnected(reason = "MainActivity.onResume")
     }
 
     private fun createNotificationChannel() {

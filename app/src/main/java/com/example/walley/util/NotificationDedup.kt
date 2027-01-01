@@ -47,6 +47,8 @@ object NotificationDedup {
     const val CROSS_SOURCE_WINDOW_MS = 2 * 60_000L
     /** Jendela lebih ketat untuk email Gmail terpotong (-Rp 0, tanpa nominal) agar tidak memakan transaksi berikutnya. */
     const val UNPARSED_GMAIL_WINDOW_MS = 90_000L
+    /** Jendela pencocokan teks mentah di database saat pemindaian susulan (catch-up scan). */
+    const val DB_RAW_MATCH_WINDOW_MS = 10 * 60_000L
 
     fun fingerprint(packageName: String, title: String, text: String): String {
         val digest = MessageDigest.getInstance("SHA-256").digest("$packageName\n$title\n$text".toByteArray())
@@ -166,5 +168,46 @@ object NotificationDedup {
                     kotlin.math.abs(nowMillis - tx.timestamp) <= UNPARSED_GMAIL_WINDOW_MS
             }
             .maxByOrNull { it.timestamp }
+    }
+
+    /**
+     * Pengaman tambahan saat memindai ulang notifikasi aktif di panel status (catch-up scan):
+     * mencegah pencatatan ganda jika transaksi yang sama sudah tersimpan di SQLite (misalnya
+     * dari sesi sebelumnya atau sinkronisasi cloud) meskipun jejak SharedPreferences kosong.
+     */
+    fun isAlreadyRecordedInDb(
+        recentTransactions: List<TransactionEntity>,
+        rawCombined: String,
+        parsedType: String?,
+        parsedAmount: Double?,
+        sourceLabel: String,
+        postedAtMillis: Long
+    ): Boolean {
+        val targetBank = normalizeBankKey(sourceLabel)
+        return recentTransactions.any { tx ->
+            if (!tx.isAutoParsed) return@any false
+            val timeDiff = kotlin.math.abs(tx.timestamp - postedAtMillis)
+
+            // 1. Teks mentah notifikasi identik dalam 10 menit
+            if (tx.rawText == rawCombined && timeDiff <= DB_RAW_MATCH_WINDOW_MS) {
+                return@any true
+            }
+
+            // 2. Nominal, arah, dan sumber/bank sama dalam jendela lintas sumber (2 menit)
+            if (parsedType != null &&
+                parsedAmount != null &&
+                parsedAmount > 0.0 &&
+                tx.type == parsedType &&
+                kotlin.math.abs(tx.amount - parsedAmount) < 0.01 &&
+                timeDiff <= CROSS_SOURCE_WINDOW_MS
+            ) {
+                val txSource = tx.sourceAppName.orEmpty()
+                val sameExactSource = txSource.equals(sourceLabel, ignoreCase = true)
+                val sameBank = targetBank != null && normalizeBankKey(txSource) == targetBank
+                if (sameExactSource || sameBank) return@any true
+            }
+
+            false
+        }
     }
 }
