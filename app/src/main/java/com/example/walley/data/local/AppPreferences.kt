@@ -37,6 +37,13 @@ class AppPreferences(context: Context) {
         prefs.edit().putBoolean(KEY_DARK_MODE, enabled).apply()
     }
 
+    /** Pilihan tombol mata: nominal di layar disamarkan. */
+    fun areAmountsHidden(): Boolean = prefs.getBoolean(KEY_AMOUNTS_HIDDEN, false)
+
+    fun setAmountsHidden(hidden: Boolean) {
+        prefs.edit().putBoolean(KEY_AMOUNTS_HIDDEN, hidden).apply()
+    }
+
     fun getLastSyncTimestamp(): Long =
         prefs.getLong(KEY_LAST_SYNC_TIMESTAMP, 0L)
 
@@ -184,6 +191,7 @@ class AppPreferences(context: Context) {
         private const val KEY_LAST_SYNC_TIMESTAMP = "last_sync_timestamp"
         private const val KEY_LAST_ACCOUNT_UID = "last_account_uid"
         private const val KEY_DARK_MODE = "dark_mode"
+        private const val KEY_AMOUNTS_HIDDEN = "amounts_hidden"
         private const val KEY_CUSTOM_CATEGORIES = "custom_categories"
         private const val KEY_CUSTOM_CATEGORIES_OWNER = "custom_categories_owner"
 

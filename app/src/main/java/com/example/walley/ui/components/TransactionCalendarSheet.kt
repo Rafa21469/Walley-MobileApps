@@ -46,7 +46,6 @@ import androidx.compose.ui.unit.sp
 import com.example.walley.R
 import com.example.walley.model.Transaction
 import com.example.walley.model.TransactionType
-import com.example.walley.ui.screens.transactions.formatRupiah
 import com.example.walley.ui.theme.ExpenseRed
 import com.example.walley.ui.theme.IncomeCyan
 import com.example.walley.ui.theme.OnSelectedFill
@@ -509,7 +508,7 @@ private fun SummaryBox(title: String, totals: PeriodTotals) {
                 Column(modifier = Modifier.weight(1f)) {
                     Text("Pemasukan", color = TextDarkSecondary, fontSize = 12.sp)
                     Text(
-                        text = "+${formatRupiah(totals.income)}",
+                        text = "+${shownRupiah(totals.income)}",
                         color = IncomeCyan,
                         fontSize = 15.sp,
                         fontWeight = FontWeight.Bold
@@ -518,7 +517,7 @@ private fun SummaryBox(title: String, totals: PeriodTotals) {
                 Column(modifier = Modifier.weight(1f)) {
                     Text("Pengeluaran", color = TextDarkSecondary, fontSize = 12.sp)
                     Text(
-                        text = "-${formatRupiah(totals.expense)}",
+                        text = "-${shownRupiah(totals.expense)}",
                         color = ExpenseRed,
                         fontSize = 15.sp,
                         fontWeight = FontWeight.Bold

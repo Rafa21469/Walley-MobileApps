@@ -61,7 +61,7 @@ import com.example.walley.ui.components.monthSwipe
 import com.example.walley.ui.components.TransactionCalendarSheet
 import com.example.walley.ui.components.WalleyIcons
 import com.example.walley.ui.screens.transactions.TransactionsViewModel
-import com.example.walley.ui.screens.transactions.formatRupiah
+import com.example.walley.ui.components.shownRupiah
 import com.example.walley.ui.theme.IconTileCyan
 import com.example.walley.ui.theme.IconTileTint
 import com.example.walley.ui.theme.OnSelectedFill
@@ -255,8 +255,8 @@ fun ExportScreen(
                     Text("${summary.transactionCount} transaksi akan diekspor", color = Color.White.copy(alpha = 0.7f), fontSize = 12.sp)
                     Spacer(modifier = Modifier.height(12.dp))
                     Row(modifier = Modifier.fillMaxWidth()) {
-                        SummaryStat("Pengeluaran", formatRupiah(summary.totalExpense), Color.White, Modifier.weight(1f))
-                        SummaryStat("Pemasukan", formatRupiah(summary.totalIncome), Color(0xFF22D3EE), Modifier.weight(1f))
+                        SummaryStat("Pengeluaran", shownRupiah(summary.totalExpense), Color.White, Modifier.weight(1f))
+                        SummaryStat("Pemasukan", shownRupiah(summary.totalIncome), Color(0xFF22D3EE), Modifier.weight(1f))
                     }
                 }
             }

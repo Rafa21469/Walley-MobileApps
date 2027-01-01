@@ -27,6 +27,8 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import com.example.walley.R
 import com.example.walley.model.Transaction
 import com.example.walley.model.TransactionType
+import com.example.walley.ui.components.AmountVisibilityButton
+import com.example.walley.ui.components.shownRupiah
 import com.example.walley.ui.components.MAX_MONTH_OFFSET
 import com.example.walley.ui.components.MonthSwitcher
 import com.example.walley.ui.components.monthSwipe
@@ -220,6 +222,7 @@ fun TransactionsScreen(
                             iconPadding = 2.dp,
                             onLabelClick = { showCalendar = true }
                         )
+                        AmountVisibilityButton()
                     }
 
                     Spacer(modifier = Modifier.height(16.dp))
@@ -233,7 +236,7 @@ fun TransactionsScreen(
                     Spacer(modifier = Modifier.height(2.dp))
 
                     Text(
-                        text = formatRupiah(totalExpense),
+                        text = shownRupiah(totalExpense),
                         color = Color.White,
                         fontSize = 34.sp,
                         fontWeight = FontWeight.Bold
@@ -252,7 +255,7 @@ fun TransactionsScreen(
                             fontSize = 13.sp
                         )
                         Text(
-                            text = "+${formatRupiah(totalIncome)}",
+                            text = "+${shownRupiah(totalIncome)}",
                             color = IncomeCyan,
                             fontSize = 15.sp,
                             fontWeight = FontWeight.Bold
@@ -274,12 +277,12 @@ fun TransactionsScreen(
                             horizontalArrangement = Arrangement.SpaceBetween
                         ) {
                             Text(
-                                text = "dari anggaran ${formatRupiah(monthlyBudget)}",
+                                text = "dari anggaran ${shownRupiah(monthlyBudget)}",
                                 color = Color.White.copy(alpha = 0.88f),
                                 fontSize = 13.sp
                             )
                             Text(
-                                text = "Sisa ${formatRupiah(remainingBudget)}",
+                                text = "Sisa ${shownRupiah(remainingBudget)}",
                                 color = Color.White.copy(alpha = 0.88f),
                                 fontSize = 13.sp,
                                 fontWeight = FontWeight.SemiBold
@@ -398,9 +401,9 @@ fun TransactionsScreen(
                         if (it.type == TransactionType.INCOME) it.amount else -it.amount
                     }
                     val matchTotalText = when {
-                        matchNet > 0 -> "+${formatRupiah(matchNet)}"
-                        matchNet < 0 -> "-${formatRupiah(-matchNet)}"
-                        else -> formatRupiah(0.0)
+                        matchNet > 0 -> "+${shownRupiah(matchNet)}"
+                        matchNet < 0 -> "-${shownRupiah(-matchNet)}"
+                        else -> shownRupiah(0.0)
                     }
                     Text(
                         text = "${visibleTransactions.size} transaksi cocok, total $matchTotalText",
@@ -523,9 +526,9 @@ private fun DayHeader(dayGroup: String, transactions: List<Transaction>, showTop
             if (it.type == TransactionType.INCOME) it.amount else -it.amount
         }
     val subtotalText = when {
-        daySubtotal > 0 -> "+${formatRupiah(daySubtotal)}"
-        daySubtotal < 0 -> "-${formatRupiah(-daySubtotal)}"
-        else -> formatRupiah(0.0)
+        daySubtotal > 0 -> "+${shownRupiah(daySubtotal)}"
+        daySubtotal < 0 -> "-${shownRupiah(-daySubtotal)}"
+        else -> shownRupiah(0.0)
     }
     Column(
         modifier = Modifier
@@ -637,7 +640,7 @@ fun TransactionItemRow(
             val amountColor = if (transaction.type == TransactionType.INCOME) IncomeCyan else MaterialTheme.colorScheme.onSurface
             val amountPrefix = if (transaction.type == TransactionType.INCOME) "+Rp " else "-Rp "
             Text(
-                text = "$amountPrefix${formatRupiah(transaction.amount).replace("Rp ", "")}",
+                text = "$amountPrefix${shownRupiah(transaction.amount).replace("Rp ", "")}",
                 color = amountColor,
                 fontSize = 15.sp,
                 fontWeight = FontWeight.Bold

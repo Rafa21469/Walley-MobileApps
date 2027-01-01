@@ -51,6 +51,8 @@ import androidx.compose.ui.unit.sp
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.example.walley.R
 import com.example.walley.model.TransactionType
+import com.example.walley.ui.components.AmountVisibilityButton
+import com.example.walley.ui.components.shownRupiah
 import com.example.walley.ui.components.MAX_MONTH_OFFSET
 import com.example.walley.ui.components.MonthSwitcher
 import com.example.walley.ui.components.monthSwipe
@@ -67,7 +69,6 @@ import com.example.walley.ui.components.SlidingSegmentedControl
 import com.example.walley.ui.components.WalleyIcons
 import com.example.walley.ui.screens.budget.formatPercentage
 import com.example.walley.ui.screens.transactions.TransactionsViewModel
-import com.example.walley.ui.screens.transactions.formatRupiah
 import com.example.walley.ui.theme.*
 import java.text.SimpleDateFormat
 import java.util.Calendar
@@ -244,6 +245,7 @@ fun SummaryScreen(
                                 fontSize = 15.sp,
                                 onLabelClick = { showCalendar = true }
                             )
+                            AmountVisibilityButton()
                         }
 
                         Spacer(modifier = Modifier.height(16.dp))
@@ -251,7 +253,7 @@ fun SummaryScreen(
                         Text("Total pengeluaran", color = Color.White.copy(alpha = 0.7f), fontSize = 13.sp)
                         Spacer(modifier = Modifier.height(2.dp))
                         Text(
-                            text = formatRupiah(totalExpense),
+                            text = shownRupiah(totalExpense),
                             color = Color.White,
                             fontSize = 34.sp,
                             fontWeight = FontWeight.Bold
@@ -267,7 +269,7 @@ fun SummaryScreen(
                             Column {
                                 Text("Total pemasukan", color = Color.White.copy(alpha = 0.7f), fontSize = 12.sp)
                                 Text(
-                                    text = "+${formatRupiah(totalIncome)}",
+                                    text = "+${shownRupiah(totalIncome)}",
                                     color = IncomeCyan,
                                     fontSize = 16.sp,
                                     fontWeight = FontWeight.Bold
@@ -276,7 +278,7 @@ fun SummaryScreen(
                             Column(horizontalAlignment = Alignment.End) {
                                 Text("Selisih bersih", color = Color.White.copy(alpha = 0.7f), fontSize = 12.sp)
                                 Text(
-                                    text = if (netBalance >= 0) "+${formatRupiah(netBalance)}" else "-${formatRupiah(-netBalance)}",
+                                    text = if (netBalance >= 0) "+${shownRupiah(netBalance)}" else "-${shownRupiah(-netBalance)}",
                                     color = if (netBalance >= 0) Color.White else Color(0xFFFCA5A5),
                                     fontSize = 16.sp,
                                     fontWeight = FontWeight.Bold
@@ -430,7 +432,7 @@ fun SummaryScreen(
                                     CategoryProgressRow(
                                         iconByCategory[share.name] ?: categoryIconRes(share.name, customCategories),
                                         share.name,
-                                        formatRupiah(share.amount),
+                                        shownRupiah(share.amount),
                                         share.percentLabel,
                                         share.fraction,
                                         isSelected = index == selectedIndex,
@@ -576,12 +578,12 @@ fun SummaryScreen(
                         Column(modifier = Modifier.weight(1f)) {
                             Text(selectedMonthLabel, color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 12.sp)
                             Spacer(modifier = Modifier.height(2.dp))
-                            Text(formatRupiah(totalExpense), color = MaterialTheme.colorScheme.onSurface, fontSize = 16.sp, fontWeight = FontWeight.Bold)
+                            Text(shownRupiah(totalExpense), color = MaterialTheme.colorScheme.onSurface, fontSize = 16.sp, fontWeight = FontWeight.Bold)
                         }
                         Column(modifier = Modifier.weight(1f), horizontalAlignment = Alignment.End) {
                             Text(previousMonthLabel, color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 12.sp)
                             Spacer(modifier = Modifier.height(2.dp))
-                            Text(formatRupiah(previousExpense), color = MaterialTheme.colorScheme.onSurface, fontSize = 16.sp, fontWeight = FontWeight.Bold)
+                            Text(shownRupiah(previousExpense), color = MaterialTheme.colorScheme.onSurface, fontSize = 16.sp, fontWeight = FontWeight.Bold)
                         }
                     }
 
@@ -601,7 +603,7 @@ fun SummaryScreen(
                         else -> {
                             val pct = kotlin.math.abs(diff) / previousExpense * 100
                             val pctLabel = if (pct > 0 && pct < 1) "<1%" else "${pct.toInt()}%"
-                            (if (isUp) "Naik " else "Turun ") + "${formatRupiah(kotlin.math.abs(diff))} ($pctLabel)"
+                            (if (isUp) "Naik " else "Turun ") + "${shownRupiah(kotlin.math.abs(diff))} ($pctLabel)"
                         }
                     }
                     Row(verticalAlignment = Alignment.CenterVertically) {
@@ -683,7 +685,7 @@ fun SummaryScreen(
                                     Text(dateLabel, color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.8f), fontSize = 11.sp)
                                 }
                                 Spacer(modifier = Modifier.width(8.dp))
-                                Text("-${formatRupiah(tx.amount)}", color = MaterialTheme.colorScheme.onSurface, fontSize = 14.sp, fontWeight = FontWeight.Bold)
+                                Text("-${shownRupiah(tx.amount)}", color = MaterialTheme.colorScheme.onSurface, fontSize = 14.sp, fontWeight = FontWeight.Bold)
                             }
                             if (index < topExpenses.size - 1) {
                                 HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
@@ -1011,7 +1013,7 @@ private fun SummaryDonut(
                 // Angka total naik dari 0 bersamaan dengan donat digambar.
                 val shownAmount = selected?.share?.amount ?: (totalAmount * progress.value)
                 Text(
-                    (if (selected == null) totalPrefix else "") + formatRupiah(kotlin.math.round(shownAmount)),
+                    (if (selected == null) totalPrefix else "") + shownRupiah(kotlin.math.round(shownAmount)),
                     color = selected?.color ?: totalColor,
                     fontSize = 18.sp,
                     fontWeight = FontWeight.Bold,
@@ -1057,7 +1059,7 @@ private fun DonutLegendRow(segment: DonutSegment, isSelected: Boolean, onClick: 
             overflow = TextOverflow.Ellipsis,
             modifier = Modifier.weight(1f)
         )
-        Text(formatRupiah(segment.share.amount), color = MaterialTheme.colorScheme.onSurface, fontSize = 14.sp, fontWeight = FontWeight.Bold)
+        Text(shownRupiah(segment.share.amount), color = MaterialTheme.colorScheme.onSurface, fontSize = 14.sp, fontWeight = FontWeight.Bold)
         Spacer(modifier = Modifier.width(8.dp))
         Text(
             segment.share.percentLabel,
@@ -1206,7 +1208,7 @@ private fun SourceBreakdownRow(
 ) {
     val logoRes = summarySourceLogoRes(share.sourceName)
     val accentColor = if (isIncome) IncomeCyan else WalleyCyan
-    val amountText = if (isIncome) "+${formatRupiah(share.amount)}" else "-${formatRupiah(share.amount)}"
+    val amountText = if (isIncome) "+${shownRupiah(share.amount)}" else "-${shownRupiah(share.amount)}"
 
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Row(

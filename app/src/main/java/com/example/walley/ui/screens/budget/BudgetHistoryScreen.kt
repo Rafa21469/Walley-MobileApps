@@ -62,7 +62,7 @@ import com.example.walley.R
 import com.example.walley.model.TransactionType
 import com.example.walley.ui.components.WalleyIcons
 import com.example.walley.ui.screens.transactions.TransactionsViewModel
-import com.example.walley.ui.screens.transactions.formatRupiah
+import com.example.walley.ui.components.shownRupiah
 import com.example.walley.ui.theme.BadgeManualBg
 import com.example.walley.ui.theme.BadgeReviewText
 import com.example.walley.ui.theme.ExpenseRed
@@ -206,7 +206,7 @@ private fun ChartCard(months: List<MonthBudgetSummary>, selectedIndex: Int, onSe
         }
         Spacer(modifier = Modifier.height(4.dp))
         Text(
-            formatRupiah(selected.spent),
+            shownRupiah(selected.spent),
             color = Color.White,
             fontSize = 30.sp,
             fontWeight = FontWeight.Bold,
@@ -250,6 +250,7 @@ private fun BarChart(months: List<MonthBudgetSummary>, selectedIndex: Int, onSel
     Row(modifier = Modifier.fillMaxWidth()) {
         months.forEachIndexed { index, month ->
             val isSelected = index == selectedIndex
+            val spentText = shownRupiah(month.spent)
             val barColor = when (month.status) {
                 MonthStatus.OVER_LIMIT -> red
                 MonthStatus.NEAR_LIMIT -> amber
@@ -265,7 +266,7 @@ private fun BarChart(months: List<MonthBudgetSummary>, selectedIndex: Int, onSel
                     .clickable(role = Role.Tab) { onSelect(index) }
                     .semantics {
                         this.selected = isSelected
-                        contentDescription = "${fullMonthLabel(month)}, ${formatRupiah(month.spent)}, ${statusLabel(month.status)}"
+                        contentDescription = "${fullMonthLabel(month)}, $spentText, ${statusLabel(month.status)}"
                     }
                     .padding(top = 6.dp, bottom = 6.dp)
             ) {
@@ -329,7 +330,7 @@ private fun StatsCard(stats: HistoryStats) {
     ) {
         StatItem(
             label = "Rata-rata/bulan",
-            value = if (stats.averageSpent > 0.0) formatRupiah(stats.averageSpent) else "Belum ada",
+            value = if (stats.averageSpent > 0.0) shownRupiah(stats.averageSpent) else "Belum ada",
             modifier = Modifier.weight(1.3f)
         )
         StatDivider()
@@ -434,7 +435,7 @@ private fun MonthRow(month: MonthBudgetSummary, selected: Boolean, onClick: () -
                     maxLines = 1
                 )
                 Text(
-                    if (month.status == MonthStatus.NO_DATA) "Belum ada pengeluaran" else formatRupiah(month.spent) + (month.limit?.let { " dari " + formatRupiah(it) } ?: ""),
+                    if (month.status == MonthStatus.NO_DATA) "Belum ada pengeluaran" else shownRupiah(month.spent) + (month.limit?.let { " dari " + shownRupiah(it) } ?: ""),
                     color = TextDarkSecondary,
                     fontSize = 13.sp,
                     maxLines = 1
@@ -588,12 +589,13 @@ private fun statusLabel(status: MonthStatus): String = when (status) {
     MonthStatus.NO_DATA -> "Belum ada data"
 }
 
+@Composable
 private fun limitLine(month: MonthBudgetSummary): String = when {
-    month.status == MonthStatus.NO_DATA && month.limit != null -> "Batas " + formatRupiah(month.limit)
+    month.status == MonthStatus.NO_DATA && month.limit != null -> "Batas " + shownRupiah(month.limit)
     month.status == MonthStatus.NO_DATA -> "Belum ada pengeluaran di bulan ini"
     month.limit == null -> "Belum ada batas anggaran di bulan ini"
-    month.status == MonthStatus.OVER_LIMIT -> "Melebihi batas ${formatRupiah(month.limit)} sebesar ${formatRupiah(month.spent - month.limit)}"
-    else -> "${month.usedPercent}% dari batas ${formatRupiah(month.limit)}"
+    month.status == MonthStatus.OVER_LIMIT -> "Melebihi batas ${shownRupiah(month.limit)} sebesar ${shownRupiah(month.spent - month.limit)}"
+    else -> "${month.usedPercent}% dari batas ${shownRupiah(month.limit)}"
 }
 
 private fun calendarOf(month: MonthBudgetSummary): Calendar = Calendar.getInstance().apply {

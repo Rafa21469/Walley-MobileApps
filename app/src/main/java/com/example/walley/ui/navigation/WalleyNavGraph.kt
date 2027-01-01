@@ -14,6 +14,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -26,6 +27,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.foundation.layout.navigationBarsPadding
+import com.example.walley.ui.components.AmountVisibility
+import com.example.walley.ui.components.LocalAmountVisibility
 import com.example.walley.ui.components.SlidingTab
 import com.example.walley.ui.components.SlidingTabBar
 import androidx.compose.ui.geometry.Offset
@@ -160,6 +163,12 @@ fun WalleyMainApp() {
     val systemDarkTheme = isSystemInDarkTheme()
     var savedDarkMode by remember { mutableStateOf(appPreferences.getDarkModePreference()) }
     val isDarkMode = savedDarkMode ?: systemDarkTheme
+    // Tombol mata: berlaku untuk semua halaman dan tetap diingat setelah aplikasi ditutup.
+    var amountsHidden by remember { mutableStateOf(appPreferences.areAmountsHidden()) }
+    val amountVisibility = AmountVisibility(amountsHidden) {
+        amountsHidden = !amountsHidden
+        appPreferences.setAmountsHidden(amountsHidden)
+    }
     val view = LocalView.current
     if (!view.isInEditMode) {
         LaunchedEffect(view, isDarkMode) {
@@ -192,6 +201,7 @@ fun WalleyMainApp() {
             containerColor = MaterialTheme.colorScheme.background
         ) { innerPadding ->
             Box(modifier = Modifier.fillMaxSize()) {
+            CompositionLocalProvider(LocalAmountVisibility provides amountVisibility) {
             NavHost(
                 navController = navController,
                 startDestination = startDestination,
@@ -395,6 +405,7 @@ fun WalleyMainApp() {
                         }
                     )
                 }
+            }
             }
 
             // Tab bar melayang sebagai overlay dengan animasi sendiri, jadi NavHost tidak pernah

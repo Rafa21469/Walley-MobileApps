@@ -35,7 +35,8 @@ import com.example.walley.R
 import com.example.walley.model.TransactionType
 import com.example.walley.ui.components.BudgetLimitDialog
 import com.example.walley.ui.screens.transactions.TransactionsViewModel
-import com.example.walley.ui.screens.transactions.formatRupiah
+import com.example.walley.ui.components.AmountVisibilityButton
+import com.example.walley.ui.components.shownRupiah
 import com.example.walley.ui.theme.*
 import com.example.walley.util.BudgetForecast
 import com.example.walley.util.BudgetLevel
@@ -290,24 +291,27 @@ internal fun BudgetHeroCard(state: BudgetState, forecast: ForecastResult) {
             .border(1.dp, WalleyHeroBorder, RoundedCornerShape(20.dp))
     ) {
         Column(modifier = Modifier.padding(20.dp)) {
-            FlowRow(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalArrangement = Arrangement.spacedBy(6.dp),
-                itemVerticalAlignment = Alignment.CenterVertically
-            ) {
-                Text(
-                    text = if (isOver) "Kelebihan pengeluaran" else "Sisa anggaran",
-                    color = onNavyMuted,
-                    fontSize = 13.sp,
-                    lineHeight = 17.sp,
-                    modifier = Modifier.padding(end = 8.dp)
-                )
-                when (state.level) {
-                    BudgetLevel.SAFE -> StatusPill("Aman", Color.White.copy(alpha = 0.08f), WalleyCyan)
-                    BudgetLevel.NEAR_LIMIT -> StatusPill("Hampir habis", BadgeReviewBg, BadgeReviewText)
-                    BudgetLevel.OVER_LIMIT -> StatusPill("Melebihi batas", BadgeReviewBg, ExpenseRed)
+            // Tombol mata di pojok kanan atas, sama seperti kartu Transaksi dan Ringkasan.
+            Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                FlowRow(
+                    modifier = Modifier.weight(1f),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                    itemVerticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = if (isOver) "Kelebihan pengeluaran" else "Sisa anggaran",
+                        color = onNavyMuted,
+                        fontSize = 13.sp,
+                        lineHeight = 17.sp
+                    )
+                    when (state.level) {
+                        BudgetLevel.SAFE -> StatusPill("Aman", Color.White.copy(alpha = 0.08f), WalleyCyan)
+                        BudgetLevel.NEAR_LIMIT -> StatusPill("Hampir habis", BadgeReviewBg, BadgeReviewText)
+                        BudgetLevel.OVER_LIMIT -> StatusPill("Melebihi batas", BadgeReviewBg, ExpenseRed)
+                    }
                 }
+                AmountVisibilityButton()
             }
 
             Spacer(modifier = Modifier.height(4.dp))
@@ -315,7 +319,7 @@ internal fun BudgetHeroCard(state: BudgetState, forecast: ForecastResult) {
             // Angka utama: ukuran sama dengan angka utama halaman Transaksi (34sp), mengecil otomatis
             // hanya jika tidak muat (layar sempit / font besar / nominal besar) agar tidak terpotong.
             BasicText(
-                text = formatRupiah(if (isOver) state.overBy else state.remaining),
+                text = shownRupiah(if (isOver) state.overBy else state.remaining),
                 style = LocalTextStyle.current.merge(
                     TextStyle(color = Color.White, fontWeight = FontWeight.Bold)
                 ),
@@ -800,7 +804,8 @@ fun BudgetScreenPreview() {
 /** "Rp" tidak boleh terpisah dari angkanya saat teks turun baris. */
 private fun String.keepRupiahTogether(): String = replace("Rp ", "Rp$NBSP")
 
-private fun rupiahKept(value: Double): String = formatRupiah(value).keepRupiahTogether()
+@Composable
+private fun rupiahKept(value: Double): String = shownRupiah(value).keepRupiahTogether()
 
 /** Spasi tak-terputus: menjaga "Rp" dan angkanya tetap satu baris. */
 private val NBSP: String = Char(160).toString()
