@@ -16,7 +16,7 @@ interface AppNotificationParser {
     fun parse(title: String, text: String): ParsedTransaction?
 }
 
-internal const val AMOUNT_REGEX = "(?:rp\\.?\\s*|idr\\s*)([0-9]+(?:[.,][0-9]+)*)"
+internal const val AMOUNT_REGEX = "(?:rp\\.?[\\s\\u00A0\\u202F]*|idr[\\s\\u00A0\\u202F]*)([0-9]+(?:[.,][0-9]+)*)"
 
 internal fun parseIndonesianAmount(raw: String?): Double {
     val trimmed = raw?.trim()?.trimEnd('.', ',') ?: return 0.0
@@ -46,14 +46,34 @@ internal fun parseIndonesianAmount(raw: String?): Double {
     return normalized.toDoubleOrNull() ?: 0.0
 }
 
+private val EXPLICIT_TRAILING_BALANCE_REGEX = Regex(
+    "(?:sisa\\s+saldo[^0-9\\n]{0,25}|saldo\\s+(?:akhir|sekarang|tersisa|saat\\s+ini)[^0-9\\n]{0,15}|saldo\\s+(?:gopay|dana|ovo(?:\\s+cash)?|shopeepay|kamu|anda)\\s+(?:kamu\\s+|anda\\s+)?(?:sekarang|saat\\s+ini|tersisa)\\s*:?)\\s*(?:rp\\.?(?:[\\s\\u00A0\\u202F])*|idr(?:[\\s\\u00A0\\u202F])*)?[0-9.,]+.*$",
+    RegexOption.IGNORE_CASE
+)
+
+private val GENERIC_TRAILING_BALANCE_REGEX = Regex(
+    "\\bsaldo(?:\\s+(?:gopay|dana|ovo(?:\\s+cash)?|shopeepay|kamu|anda))?\\s*:?[\\s\\u00A0\\u202F]*(?:rp\\.?(?:[\\s\\u00A0\\u202F])*|idr(?:[\\s\\u00A0\\u202F])*)?[0-9.,]+.*$",
+    RegexOption.IGNORE_CASE
+)
+
+private val HAS_AMOUNT_REGEX = Regex(AMOUNT_REGEX, RegexOption.IGNORE_CASE)
+
 /**
  * Menghapus bagian informasi tambahan seperti sisa saldo, biaya admin, nomor referensi,
  * dan kalimat ajakan agar tidak salah terbaca sebagai nominal transaksi atau nama merchant.
+ * Tetap aman jika judul notifikasi diawali kata "Saldo GoPay" / "Saldo DANA" sebelum nominal utama.
  */
 internal fun stripBalanceAndTrailingInfo(text: String): String {
-    return text
-        .replace(Regex("(?:sisa\\s+saldo|saldo\\s+(?:akhir|sekarang|tersisa|saat\\s+ini|kamu|anda|gopay|dana|ovo|shopeepay)?\\s*:?)\\s*(?:rp\\.?\\s*|idr\\s*)?[0-9.,]+.*$", RegexOption.IGNORE_CASE), "")
-        .replace(Regex("(?:dengan\\s+)?biaya\\s+(?:admin|transaksi|transfer)\\s*:?\\s*(?:rp\\.?\\s*|idr\\s*)?[0-9.,]+.*$", RegexOption.IGNORE_CASE), "")
+    var result = text.replace(EXPLICIT_TRAILING_BALANCE_REGEX, "")
+    val genericMatch = GENERIC_TRAILING_BALANCE_REGEX.find(result)
+    if (genericMatch != null) {
+        val prefix = result.substring(0, genericMatch.range.first)
+        if (HAS_AMOUNT_REGEX.containsMatchIn(prefix)) {
+            result = prefix
+        }
+    }
+    return result
+        .replace(Regex("(?:dengan\\s+)?biaya\\s+(?:admin|transaksi|transfer)\\s*:?[\\s\\u00A0\\u202F]*(?:rp\\.?(?:[\\s\\u00A0\\u202F])*|idr(?:[\\s\\u00A0\\u202F])*)?[0-9.,]+.*$", RegexOption.IGNORE_CASE), "")
         .replace(Regex("\\b(?:ref|no\\.?\\s*ref|id\\s+transaksi)\\b(?:\\s*:\\s*|\\s+)[a-z0-9-]+.*$", RegexOption.IGNORE_CASE), "")
         .replace(Regex("\\b(?:login|masuk)\\s+ke\\s+[^\\n.]*(?:untuk\\s+cek|untuk\\s+melihat).*$", RegexOption.IGNORE_CASE), "")
         .replace(Regex("\\b(?:cek\\s+(?:riwayat|mutasi|dompet|detail|aplikasi)|lihat\\s+detail).*$", RegexOption.IGNORE_CASE), "")

@@ -598,4 +598,40 @@ class NotificationParserTest {
         assertTrue(NotificationParserEngine.shouldRecordTransaction(gopayRule, sampleIncome))
         assertTrue(NotificationParserEngine.shouldRecordTransaction(gopayRule, sampleExpense))
     }
+
+    @Test
+    fun testNonBreakingSpaceAmountsAndLeadingSaldoTitle() {
+        // Android / ICU Locale("id", "ID") sering memakai spasi non-breaking (\u00A0 / \u202F) setelah "Rp"
+        val qrisWarung = NotificationParserEngine.parseNotification(
+            "id.dana",
+            "DANA",
+            "Pembayaran Rp\u00A018.500 ke Warung Makan Bu Siti berhasil. Sisa saldo: Rp\u00A0250.000"
+        )
+        assertNotNull(qrisWarung)
+        assertEquals(18500.0, qrisWarung!!.amount, 0.01)
+        assertEquals(TransactionType.EXPENSE, qrisWarung.type)
+        assertEquals("Warung Makan Bu Siti", qrisWarung.merchant)
+        assertEquals("Makan & Minum", qrisWarung.suggestedCategoryName)
+
+        val transferFriend = NotificationParserEngine.parseNotification(
+            "com.bca.mybca.omni.android",
+            "myBCA",
+            "Transfer Rp\u202F50.000 ke RIZKY PRATAMA berhasil"
+        )
+        assertNotNull(transferFriend)
+        assertEquals(50000.0, transferFriend!!.amount, 0.01)
+        assertEquals(TransactionType.EXPENSE, transferFriend.type)
+        assertEquals("Transfer ke RIZKY PRATAMA", transferFriend.merchant)
+
+        // Judul notifikasi yang diawali "Saldo GoPay" tidak boleh menghapus nominal utama transaksi
+        val leadingSaldoTitle = NotificationParserEngine.parseNotification(
+            "com.gojek.gopay",
+            "Saldo GoPay",
+            "Rp 12.000 terpakai untuk Warung Sembako. Saldo sekarang Rp 88.000."
+        )
+        assertNotNull(leadingSaldoTitle)
+        assertEquals(12000.0, leadingSaldoTitle!!.amount, 0.01)
+        assertEquals(TransactionType.EXPENSE, leadingSaldoTitle.type)
+        assertEquals("Warung Sembako", leadingSaldoTitle.merchant)
+    }
 }

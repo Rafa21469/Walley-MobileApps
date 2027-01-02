@@ -39,6 +39,7 @@ import com.example.walley.ui.components.WalleyIcons
 import com.example.walley.ui.theme.*
 import com.example.walley.util.NotificationPermissionHelper
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -63,22 +64,38 @@ fun AppSourcesScreen(
     var isBatteryUnrestricted by remember {
         mutableStateOf(NotificationPermissionHelper.isIgnoringBatteryOptimizations(context))
     }
+    var isBackgroundRestricted by remember {
+        mutableStateOf(NotificationPermissionHelper.isBackgroundStrictlyRestricted(context))
+    }
     val batteryOptimizationLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.StartActivityForResult()
     ) {
         isBatteryUnrestricted = NotificationPermissionHelper.isIgnoringBatteryOptimizations(context)
+        isBackgroundRestricted = NotificationPermissionHelper.isBackgroundStrictlyRestricted(context)
     }
     val isListenerConnected by WalleyNotificationListenerService.isListenerConnected.collectAsState()
+    val isHealing by NotificationPermissionHelper.isHealing.collectAsState()
+    val hasRedactedWarning by WalleyNotificationListenerService.hasDetectedRedactedNotification.collectAsState()
+    val scope = rememberCoroutineScope()
     var showDisconnectedBanner by remember { mutableStateOf(false) }
+    var manualHealFailed by remember { mutableStateOf(false) }
+    var resumeTick by remember { mutableIntStateOf(0) }
 
-    LaunchedEffect(hasNotificationAccess, isListenerConnected) {
+    LaunchedEffect(hasNotificationAccess, isListenerConnected, isHealing, resumeTick) {
         if (!hasNotificationAccess || isListenerConnected) {
             showDisconnectedBanner = false
+            if (isListenerConnected) {
+                manualHealFailed = false
+            }
+        } else if (isHealing) {
+            // Sembunyikan banner selama pemulihan otomatis sedang berjalan agar tidak berkedip.
+            showDisconnectedBanner = false
         } else {
-            // Tunggu beberapa detik sebelum menampilkan banner agar tidak berkedip sesaat
-            // setelah buka aplikasi atau baru selesai install.
-            delay(3_000L)
-            showDisconnectedBanner = true
+            // Jeda singkat setelah proses pemulihan selesai sebelum menampilkan banner peringatan.
+            delay(1_200L)
+            if (!WalleyNotificationListenerService.verifyLiveConnection()) {
+                showDisconnectedBanner = true
+            }
         }
     }
 
@@ -87,9 +104,12 @@ fun AppSourcesScreen(
             if (event == Lifecycle.Event.ON_RESUME) {
                 hasNotificationAccess = NotificationPermissionHelper.isNotificationAccessGranted(context)
                 isBatteryUnrestricted = NotificationPermissionHelper.isIgnoringBatteryOptimizations(context)
+                isBackgroundRestricted = NotificationPermissionHelper.isBackgroundStrictlyRestricted(context)
+                WalleyNotificationListenerService.verifyLiveConnection()
+                resumeTick++
                 if (hasNotificationAccess) {
-                    NotificationPermissionHelper.requestNotificationListenerRebind(context)
-                    WalleyNotificationListenerService.scanActiveNotificationsIfConnected(
+                    NotificationPermissionHelper.launchBackgroundHealIfNeeded(
+                        context = context,
                         reason = "AppSourcesScreen.onResume"
                     )
                 }
@@ -177,10 +197,37 @@ fun AppSourcesScreen(
             item {
                 BackgroundReliabilityCard(
                     hasNotificationAccess = hasNotificationAccess,
+                    isListenerConnected = isListenerConnected,
+                    isHealing = isHealing,
                     showDisconnectedBanner = showDisconnectedBanner,
+                    manualHealFailed = manualHealFailed,
+                    hasRedactedWarning = hasRedactedWarning,
                     isBatteryUnrestricted = isBatteryUnrestricted,
+                    isBackgroundRestricted = isBackgroundRestricted,
                     onOpenNotificationSettings = {
                         NotificationPermissionHelper.openNotificationAccessSettings(context)
+                    },
+                    onRepairConnection = {
+                        if (!isHealing) {
+                            scope.launch {
+                                manualHealFailed = false
+                                val connected = NotificationPermissionHelper.healNotificationListenerConnection(
+                                    context = context,
+                                    forceUserAction = true,
+                                    reason = "AppSourcesScreen.Perbaiki"
+                                )
+                                manualHealFailed = !connected
+                                if (connected) {
+                                    WalleyNotificationListenerService.scanActiveNotificationsIfConnected(
+                                        reason = "AppSourcesScreen.Perbaiki",
+                                        force = true
+                                    )
+                                }
+                            }
+                        }
+                    },
+                    onDismissRedactedWarning = {
+                        WalleyNotificationListenerService.clearRedactedNotificationWarning()
                     },
                     onOpenBatterySettings = {
                         NotificationPermissionHelper.toggleBatteryOptimization(
@@ -710,12 +757,19 @@ private fun AccountSyncCard(
 @Composable
 private fun BackgroundReliabilityCard(
     hasNotificationAccess: Boolean,
+    isListenerConnected: Boolean,
+    isHealing: Boolean,
     showDisconnectedBanner: Boolean,
+    manualHealFailed: Boolean,
+    hasRedactedWarning: Boolean,
     isBatteryUnrestricted: Boolean,
+    isBackgroundRestricted: Boolean,
     onOpenNotificationSettings: () -> Unit,
+    onRepairConnection: () -> Unit,
+    onDismissRedactedWarning: () -> Unit,
     onOpenBatterySettings: () -> Unit
 ) {
-    val isVisuallyReady = hasNotificationAccess && !showDisconnectedBanner
+    val isActuallyConnected = hasNotificationAccess && isListenerConnected
     val warningBg = if (isWalleyDark) BadgeReviewText.copy(alpha = 0.14f) else BadgeReviewBg
     Card(
         colors = CardDefaults.cardColors(containerColor = WalleyCardWhite),
@@ -741,25 +795,29 @@ private fun BackgroundReliabilityCard(
                             .clip(CircleShape)
                             .background(
                                 when {
-                                    isVisuallyReady -> WalleyCyan.copy(alpha = 0.12f)
-                                    hasNotificationAccess -> BadgeManualBg
+                                    isActuallyConnected -> WalleyCyan.copy(alpha = 0.12f)
+                                    hasNotificationAccess && isHealing -> BadgeManualBg
                                     else -> warningBg
                                 }
                             ),
                         contentAlignment = Alignment.Center
                     ) {
-                        Icon(
-                            painter = painterResource(
-                                id = if (hasNotificationAccess) R.drawable.ic_check_circle else R.drawable.ic_alert_triangle
-                            ),
-                            contentDescription = "Status akses notifikasi",
-                            tint = when {
-                                isVisuallyReady -> WalleyCyan
-                                hasNotificationAccess -> TextDarkSecondary
-                                else -> BadgeReviewText
-                            },
-                            modifier = Modifier.size(18.dp)
-                        )
+                        if (hasNotificationAccess && isHealing) {
+                            CircularProgressIndicator(
+                                color = WalleyCyan,
+                                strokeWidth = 2.dp,
+                                modifier = Modifier.size(16.dp)
+                            )
+                        } else {
+                            Icon(
+                                painter = painterResource(
+                                    id = if (isActuallyConnected) R.drawable.ic_check_circle else R.drawable.ic_alert_triangle
+                                ),
+                                contentDescription = "Status akses notifikasi",
+                                tint = if (isActuallyConnected) WalleyCyan else BadgeReviewText,
+                                modifier = Modifier.size(18.dp)
+                            )
+                        }
                     }
                     Column(modifier = Modifier.weight(1f)) {
                         Text(
@@ -770,8 +828,9 @@ private fun BackgroundReliabilityCard(
                         )
                         Text(
                             text = when {
-                                isVisuallyReady -> "Aktif. Mencatat notifikasi transaksi otomatis."
-                                hasNotificationAccess -> "Izin aktif di pengaturan sistem."
+                                isActuallyConnected -> "Aktif dan tersambung. Mencatat notifikasi transaksi otomatis."
+                                hasNotificationAccess && isHealing -> "Menyambungkan layanan pembaca notifikasi..."
+                                hasNotificationAccess -> "Izin aktif, tetapi layanan pembaca belum tersambung."
                                 else -> "Nonaktif. Aktifkan agar transaksi tercatat otomatis."
                             },
                             color = TextDarkSecondary,
@@ -791,52 +850,153 @@ private fun BackgroundReliabilityCard(
                     )
                 }
 
-                AnimatedVisibility(visible = hasNotificationAccess && showDisconnectedBanner) {
+                AnimatedVisibility(visible = hasNotificationAccess && (showDisconnectedBanner || isHealing)) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(start = 16.dp, end = 16.dp, bottom = 14.dp)
+                            .clip(RoundedCornerShape(10.dp))
+                            .background(if (manualHealFailed) warningBg else BadgeManualBg)
+                            .border(1.dp, WalleyCardBorder, RoundedCornerShape(10.dp))
+                            .padding(12.dp),
+                        verticalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Icon(
+                                painter = painterResource(
+                                    id = if (manualHealFailed) R.drawable.ic_alert_triangle else R.drawable.ic_info
+                                ),
+                                contentDescription = "Layanan belum tersambung",
+                                tint = if (manualHealFailed) BadgeReviewText else TextDarkSecondary,
+                                modifier = Modifier.size(16.dp)
+                            )
+                            Text(
+                                text = if (isHealing) {
+                                    "Menyambungkan ulang layanan..."
+                                } else {
+                                    "Layanan belum tersambung"
+                                },
+                                color = if (manualHealFailed) BadgeReviewText else TextDarkPrimary,
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                modifier = Modifier.weight(1f)
+                            )
+                            Box(
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(8.dp))
+                                    .background(SoftButtonBg)
+                                    .border(1.dp, SoftButtonBorder, RoundedCornerShape(8.dp))
+                                    .clickable(enabled = !isHealing, onClick = onRepairConnection)
+                                    .padding(horizontal = 12.dp, vertical = 6.dp)
+                            ) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                ) {
+                                    Icon(
+                                        painter = painterResource(id = R.drawable.ic_refresh),
+                                        contentDescription = null,
+                                        tint = SoftButtonIcon,
+                                        modifier = Modifier.size(13.dp)
+                                    )
+                                    Text(
+                                        text = if (isHealing) "Memulihkan" else "Perbaiki",
+                                        color = SoftButtonIcon,
+                                        fontSize = 12.sp,
+                                        fontWeight = FontWeight.SemiBold
+                                    )
+                                }
+                            }
+                        }
+
+                        if (manualHealFailed && !isHealing) {
+                            Text(
+                                text = if (!isBatteryUnrestricted) {
+                                    "Sistem HP masih membekukan ikatan layanan. Aktifkan Baterai Tidak Dibatasi di bawah terlebih dahulu, lalu buka Pengaturan Notifikasi: matikan izin Walley, tunggu 3 detik penuh, kemudian nyalakan kembali."
+                                } else {
+                                    "Cache sistem HP menahan ikatan lama. Buka Pengaturan Notifikasi, matikan izin Walley, tunggu 3 detik penuh sebelum menyalakannya kembali."
+                                },
+                                color = TextDarkSecondary,
+                                fontSize = 11.sp,
+                                lineHeight = 16.sp
+                            )
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.End
+                            ) {
+                                OutlinedButton(
+                                    onClick = onOpenNotificationSettings,
+                                    shape = RoundedCornerShape(8.dp),
+                                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp)
+                                ) {
+                                    Text(
+                                        text = "Buka Pengaturan Notifikasi",
+                                        color = TextDarkPrimary,
+                                        fontSize = 11.sp,
+                                        fontWeight = FontWeight.SemiBold
+                                    )
+                                    Spacer(modifier = Modifier.width(6.dp))
+                                    Icon(
+                                        painter = painterResource(id = R.drawable.ic_external_link),
+                                        contentDescription = null,
+                                        tint = TextDarkPrimary,
+                                        modifier = Modifier.size(13.dp)
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+
+                AnimatedVisibility(visible = hasNotificationAccess && hasRedactedWarning) {
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
                             .padding(start = 16.dp, end = 16.dp, bottom = 14.dp)
                             .clip(RoundedCornerShape(10.dp))
-                            .background(BadgeManualBg)
+                            .background(warningBg)
                             .border(1.dp, WalleyCardBorder, RoundedCornerShape(10.dp))
-                            .padding(start = 12.dp, end = 8.dp, top = 8.dp, bottom = 8.dp),
-                        verticalAlignment = Alignment.CenterVertically,
+                            .padding(12.dp),
+                        verticalAlignment = Alignment.Top,
                         horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
                         Icon(
-                            painter = painterResource(id = R.drawable.ic_info),
-                            contentDescription = "Layanan belum tersambung",
-                            tint = TextDarkSecondary,
-                            modifier = Modifier.size(16.dp)
+                            painter = painterResource(id = R.drawable.ic_alert_triangle),
+                            contentDescription = "Peringatan konten sensitif",
+                            tint = BadgeReviewText,
+                            modifier = Modifier
+                                .padding(top = 2.dp)
+                                .size(16.dp)
                         )
                         Text(
-                            text = "Layanan belum tersambung",
-                            color = TextDarkSecondary,
-                            fontSize = 12.sp,
+                            text = "Sistem Android menyembunyikan isi teks notifikasi pembayaran sensitif. Matikan fitur Notifikasi yang Disempurnakan (Enhanced Notifications) atau izinkan tampilan konten notifikasi di Pengaturan HP.",
+                            color = TextDarkPrimary,
+                            fontSize = 11.sp,
+                            lineHeight = 16.sp,
                             modifier = Modifier.weight(1f)
                         )
-                        Box(
+                        Icon(
+                            painter = painterResource(id = R.drawable.ic_close),
+                            contentDescription = "Tutup peringatan",
+                            tint = TextDarkSecondary,
                             modifier = Modifier
-                                .clip(RoundedCornerShape(8.dp))
-                                .background(SoftButtonBg)
-                                .border(1.dp, SoftButtonBorder, RoundedCornerShape(8.dp))
-                                .clickable(onClick = onOpenNotificationSettings)
-                                .padding(horizontal = 12.dp, vertical = 6.dp)
-                        ) {
-                            Text(
-                                text = "Perbaiki",
-                                color = SoftButtonIcon,
-                                fontSize = 12.sp,
-                                fontWeight = FontWeight.SemiBold
-                            )
-                        }
+                                .size(16.dp)
+                                .clickable { onDismissRedactedWarning() }
+                        )
                     }
                 }
             }
 
             HorizontalDivider(color = WalleyCardBorder, thickness = 1.dp)
 
-            // Baris 2: Toggle Baterai Tidak Dibatasi (opsional, tampilan netral saat mode Dioptimalkan)
+            // Baris 2: Toggle Baterai Tidak Dibatasi (tetap opsional & netral pada mode Dioptimalkan;
+            // hanya diberi aksen peringatan bila pengguna/OEM menaruh Walley ke mode Dibatasi/Tidur Pulas)
+            val warnStrictRestriction = hasNotificationAccess && !isBatteryUnrestricted &&
+                (isBackgroundRestricted || manualHealFailed)
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -849,13 +1009,23 @@ private fun BackgroundReliabilityCard(
                     modifier = Modifier
                         .size(36.dp)
                         .clip(CircleShape)
-                        .background(if (isBatteryUnrestricted) WalleyCyan.copy(alpha = 0.12f) else BadgeManualBg),
+                        .background(
+                            when {
+                                isBatteryUnrestricted -> WalleyCyan.copy(alpha = 0.12f)
+                                warnStrictRestriction -> warningBg
+                                else -> BadgeManualBg
+                            }
+                        ),
                     contentAlignment = Alignment.Center
                 ) {
                     Icon(
                         painter = painterResource(id = R.drawable.ic_shield_check),
                         contentDescription = "Status penghemat baterai",
-                        tint = if (isBatteryUnrestricted) WalleyCyan else TextDarkSecondary,
+                        tint = when {
+                            isBatteryUnrestricted -> WalleyCyan
+                            warnStrictRestriction -> BadgeReviewText
+                            else -> TextDarkSecondary
+                        },
                         modifier = Modifier.size(18.dp)
                     )
                 }
@@ -867,10 +1037,13 @@ private fun BackgroundReliabilityCard(
                         fontWeight = FontWeight.SemiBold
                     )
                     Text(
-                        text = if (isBatteryUnrestricted) {
-                            "Aktif. Ketuk untuk kembali ke mode Dioptimalkan di Pengaturan Android."
-                        } else {
-                            "Opsional (1 ketuk). Walley hanya aktif sesaat ketika notifikasi masuk (< 1% baterai/hari)."
+                        text = when {
+                            isBatteryUnrestricted ->
+                                "Aktif. Ketuk untuk kembali ke mode Dioptimalkan di Pengaturan Android."
+                            isBackgroundRestricted ->
+                                "Baterai Walley sedang disetel Dibatasi (Tidur Pulas) oleh HP sehingga layanan latar belakang diblokir. Ketuk untuk mengizinkan."
+                            else ->
+                                "Opsional (1 ketuk). Tanpa ini pun Walley sudah menyambung ulang otomatis; aktifkan hanya jika HP sering menutup aplikasi latar belakang."
                         },
                         color = TextDarkSecondary,
                         fontSize = 12.sp,

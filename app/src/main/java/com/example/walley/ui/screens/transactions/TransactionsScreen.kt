@@ -23,10 +23,14 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.example.walley.R
 import com.example.walley.model.Transaction
 import com.example.walley.model.TransactionType
+import com.example.walley.service.WalleyNotificationListenerService
 import com.example.walley.ui.components.AmountVisibilityButton
 import com.example.walley.ui.components.shownRupiah
 import com.example.walley.ui.components.MAX_MONTH_OFFSET
@@ -46,6 +50,8 @@ import com.example.walley.ui.components.TransactionSearchBar
 import com.example.walley.ui.components.WalleyIcons
 import com.example.walley.ui.theme.*
 import com.example.walley.util.NotificationPermissionHelper
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import java.text.NumberFormat
 import java.text.SimpleDateFormat
 import java.util.Calendar
@@ -70,7 +76,47 @@ fun TransactionsScreen(
     onNavigateToAppSources: () -> Unit
 ) {
     val context = LocalContext.current
+    val lifecycleOwner = LocalLifecycleOwner.current
+    val scope = rememberCoroutineScope()
+
     var showPermissionDialog by remember { mutableStateOf(false) }
+    var hasNotificationAccess by remember {
+        mutableStateOf(NotificationPermissionHelper.isNotificationAccessGranted(context))
+    }
+
+    val isListenerConnected by WalleyNotificationListenerService.isListenerConnected.collectAsState()
+    val isHealing by NotificationPermissionHelper.isHealing.collectAsState()
+    var showListenerDisconnectedBanner by remember { mutableStateOf(false) }
+    var resumeTick by remember { mutableIntStateOf(0) }
+
+    DisposableEffect(lifecycleOwner, context) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) {
+                hasNotificationAccess = NotificationPermissionHelper.isNotificationAccessGranted(context)
+                WalleyNotificationListenerService.verifyLiveConnection()
+                resumeTick++
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose {
+            lifecycleOwner.lifecycle.removeObserver(observer)
+        }
+    }
+
+    LaunchedEffect(hasNotificationAccess, isListenerConnected, isHealing, resumeTick) {
+        if (!hasNotificationAccess || isListenerConnected || isHealing) {
+            showListenerDisconnectedBanner = false
+        } else {
+            // Tunggu pemulihan otomatis di latar belakang selesai; banner hanya muncul bila
+            // pemulihan otomatis gagal total (pengguna tidak diganggu bila pulih sendiri).
+            delay(3_000L)
+            if (!NotificationPermissionHelper.isHealing.value &&
+                !WalleyNotificationListenerService.verifyLiveConnection()
+            ) {
+                showListenerDisconnectedBanner = true
+            }
+        }
+    }
 
     LaunchedEffect(Unit) {
         if (!skipInitialPermissionDialog && !NotificationPermissionHelper.isNotificationAccessGranted(context)) {
@@ -353,6 +399,79 @@ fun TransactionsScreen(
                     }
                 }
                 Spacer(modifier = Modifier.height(12.dp))
+            }
+
+            // Kartu penjaga keandalan notifikasi otomatis di beranda
+            if (hasNotificationAccess && showListenerDisconnectedBanner) {
+                Card(
+                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                    shape = RoundedCornerShape(16.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp, vertical = 4.dp)
+                        .border(1.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(16.dp))
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 14.dp, vertical = 12.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        Icon(
+                            painter = painterResource(id = R.drawable.ic_alert_triangle),
+                            contentDescription = "Layanan belum tersambung",
+                            tint = BadgeReviewText,
+                            modifier = Modifier.size(18.dp)
+                        )
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = "Pembaca notifikasi terputus",
+                                color = MaterialTheme.colorScheme.onSurface,
+                                fontSize = 13.sp,
+                                fontWeight = FontWeight.Bold
+                            )
+                            Text(
+                                text = "Ketuk Sambungkan agar transaksi otomatis tercatat lagi.",
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                fontSize = 11.sp,
+                                lineHeight = 15.sp
+                            )
+                        }
+                        Box(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(8.dp))
+                                .background(SoftButtonBg)
+                                .border(1.dp, SoftButtonBorder, RoundedCornerShape(8.dp))
+                                .clickable(enabled = !isHealing) {
+                                    scope.launch {
+                                        val ok = NotificationPermissionHelper.healNotificationListenerConnection(
+                                            context = context,
+                                            forceUserAction = true,
+                                            reason = "TransactionsScreen.Sambungkan"
+                                        )
+                                        if (ok) {
+                                            WalleyNotificationListenerService.scanActiveNotificationsIfConnected(
+                                                reason = "TransactionsScreen.Sambungkan",
+                                                force = true
+                                            )
+                                        } else {
+                                            onNavigateToAppSources()
+                                        }
+                                    }
+                                }
+                                .padding(horizontal = 12.dp, vertical = 6.dp)
+                        ) {
+                            Text(
+                                text = if (isHealing) "Memulihkan" else "Sambungkan",
+                                color = SoftButtonIcon,
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.SemiBold
+                            )
+                        }
+                    }
+                }
+                Spacer(modifier = Modifier.height(10.dp))
             }
 
             // Pencarian & filter

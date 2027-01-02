@@ -1,6 +1,8 @@
 package com.example.walley.service
 
 import android.app.Notification
+import android.content.Intent
+import android.content.res.Resources
 import android.service.notification.NotificationListenerService
 import android.service.notification.StatusBarNotification
 import android.util.Log
@@ -36,7 +38,6 @@ import java.util.UUID
 
 class WalleyNotificationListenerService : NotificationListenerService() {
 
-    private val serviceScope = CoroutineScope(Dispatchers.IO + SupervisorJob())
     private val dedupStore by lazy { NotificationDedupStore(applicationContext) }
 
     override fun onListenerConnected() {
@@ -46,22 +47,30 @@ class WalleyNotificationListenerService : NotificationListenerService() {
             _isListenerConnected.value = true
         }
         Log.d("WalleyService", "NotificationListenerService terhubung")
+        WalleyListenerWatchdogJobService.ensurePeriodicWatchdogScheduled(applicationContext)
         lastCatchUpScanAtMs = System.currentTimeMillis()
         scanActiveNotifications(reason = "onListenerConnected")
     }
 
     override fun onListenerDisconnected() {
         super.onListenerDisconnected()
-        val anyRemaining = synchronized(stateLock) {
+        synchronized(stateLock) {
             connectedInstances.remove(this)
-            val connected = connectedInstances.isNotEmpty()
-            _isListenerConnected.value = connected
-            connected
         }
+        val anyRemaining = verifyLiveConnection()
         Log.d("WalleyService", "NotificationListenerService terputus (masih aktif lain=$anyRemaining)")
         if (!anyRemaining) {
             NotificationPermissionHelper.requestNotificationListenerRebind(applicationContext)
+            WalleyListenerWatchdogJobService.scheduleOneShotHeal(applicationContext, delayMs = 2_000L)
         }
+    }
+
+    override fun onTaskRemoved(rootIntent: Intent?) {
+        super.onTaskRemoved(rootIntent)
+        // Saat pengguna menutup Walley dari Recent Apps (Tutup Semua), jadwalkan pemeriksaan di
+        // system_server 2.5 detik kemudian agar segera disambungkan kembali bila ikut dihentikan OEM.
+        WalleyListenerWatchdogJobService.ensurePeriodicWatchdogScheduled(applicationContext)
+        WalleyListenerWatchdogJobService.scheduleOneShotHeal(applicationContext, delayMs = 2_500L)
     }
 
     override fun onDestroy() {
@@ -79,9 +88,53 @@ class WalleyNotificationListenerService : NotificationListenerService() {
             _isListenerConnected.value = true
         }
         if (sbn == null) return
-        serviceScope.launch {
+        processingScope.launch {
             processStatusBarNotification(sbn, isCatchUpScan = false)
         }
+    }
+
+    /**
+     * Memvalidasi langsung ke NotificationManagerService bahwa token binder mWrapper milik
+     * instance ini masih terdaftar resmi dan belum menjadi koneksi zombie.
+     */
+    private fun isBinderTokenAlive(): Boolean {
+        return try {
+            activeNotifications != null
+        } catch (e: Throwable) {
+            Log.w(
+                "WalleyService",
+                "Token NotificationListenerService sudah tidak dikenali sistem (${e.javaClass.simpleName}): ${e.message}"
+            )
+            false
+        }
+    }
+
+    /**
+     * Mengambil daftar notifikasi aktif sambil memverifikasi kesehatan token binder.
+     * Bila sistem menolak token (null atau SecurityException), instance zombie ini langsung
+     * dibersihkan dan pemulihan otomatis dijadwalkan.
+     */
+    private fun fetchActiveNotificationsOrEvict(): Array<StatusBarNotification>? {
+        val result = runCatching { activeNotifications }
+        val active = result.getOrNull()
+        if (active != null) return active
+
+        val err = result.exceptionOrNull()
+        Log.w(
+            "WalleyService",
+            "Gagal membaca activeNotifications, menandai instance tidak aktif: ${err?.message ?: "null binder"}"
+        )
+        val anyRemaining = synchronized(stateLock) {
+            connectedInstances.remove(this)
+            val stillConnected = connectedInstances.isNotEmpty()
+            _isListenerConnected.value = stillConnected
+            stillConnected
+        }
+        runCatching { requestUnbind() }
+        if (!anyRemaining) {
+            WalleyListenerWatchdogJobService.scheduleOneShotHeal(applicationContext, delayMs = 1_200L)
+        }
+        return null
     }
 
     /**
@@ -90,8 +143,8 @@ class WalleyNotificationListenerService : NotificationListenerService() {
      * tertidur tetap ikut tercatat selama notifikasinya belum dihapus pengguna.
      */
     private fun scanActiveNotifications(reason: String) {
-        serviceScope.launch {
-            val active = runCatching { activeNotifications }.getOrNull() ?: return@launch
+        processingScope.launch {
+            val active = fetchActiveNotificationsOrEvict() ?: return@launch
             if (active.isEmpty()) return@launch
             val sorted = active.sortedBy { sbn ->
                 sbn.postTime.takeIf { it > 0L } ?: sbn.notification?.`when` ?: 0L
@@ -160,7 +213,25 @@ class WalleyNotificationListenerService : NotificationListenerService() {
 
         if (title.isBlank() && text.isBlank()) return
 
+        // Deteksi bila Android 15 menyembunyikan isi notifikasi sensitif ("Sensitive notification content hidden")
+        if (isSystemRedactedNotification(title, text, getSystemRedactedString())) {
+            val isEnabledSource = runCatching {
+                AppSourceRepository(applicationContext).isSourceEnabled(appRule.id)
+            }.getOrDefault(true)
+            if (isEnabledSource) {
+                _hasDetectedRedactedNotification.value = true
+                Log.w(
+                    "WalleyService",
+                    "Isi notifikasi dari ${appRule.displayName} ($packageName) disembunyikan oleh fitur privasi notifikasi sensitif sistem"
+                )
+            }
+            return
+        }
+
         val parsed = NotificationParserEngine.parseNotification(packageName, title, text)
+        if (parsed != null) {
+            _hasDetectedRedactedNotification.value = false
+        }
         val unparsedGmailHint = if (appRule.category == SourceCategory.EMAIL && parsed == null) {
             GmailBankTransferParser().detectUnparsedBankTransaction(title, text)
         } else {
@@ -475,20 +546,111 @@ class WalleyNotificationListenerService : NotificationListenerService() {
         private const val SCAN_COOLDOWN_MS = 5_000L
         private val stateLock = Any()
         private val processingMutex = Mutex()
+        private val processingScope = CoroutineScope(Dispatchers.IO + SupervisorJob())
         private val connectedInstances = LinkedHashSet<WalleyNotificationListenerService>()
         private val _isListenerConnected = MutableStateFlow(false)
         val isListenerConnected: StateFlow<Boolean> = _isListenerConnected.asStateFlow()
+
+        private val _hasDetectedRedactedNotification = MutableStateFlow(false)
+        val hasDetectedRedactedNotification: StateFlow<Boolean> = _hasDetectedRedactedNotification.asStateFlow()
 
         @Volatile
         private var lastCatchUpScanAtMs: Long = 0L
 
         /**
+         * Memverifikasi secara nyata ke NotificationManagerService apakah minimal satu instance
+         * WalleyNotificationListenerService masih memegang token binder aktif (bukan zombie).
+         */
+        fun verifyLiveConnection(): Boolean {
+            val snapshot = synchronized(stateLock) { connectedInstances.toList() }
+            if (snapshot.isEmpty()) {
+                _isListenerConnected.value = false
+                return false
+            }
+
+            val deadInstances = mutableListOf<WalleyNotificationListenerService>()
+            var anyAlive = false
+            for (instance in snapshot) {
+                if (instance.isBinderTokenAlive()) {
+                    anyAlive = true
+                } else {
+                    deadInstances.add(instance)
+                }
+            }
+
+            if (deadInstances.isNotEmpty()) {
+                synchronized(stateLock) {
+                    connectedInstances.removeAll(deadInstances.toSet())
+                    anyAlive = connectedInstances.isNotEmpty()
+                    _isListenerConnected.value = anyAlive
+                }
+                deadInstances.forEach { dead ->
+                    runCatching { dead.requestUnbind() }
+                }
+            } else {
+                _isListenerConnected.value = anyAlive
+            }
+            return anyAlive
+        }
+
+        /**
+         * Memanggil requestUnbind() resmi pada seluruh instance yang tersisa di memori agar
+         * ManagedServices menaruh komponen ke daftar mSnoozing sehingga requestRebind() berikutnya
+         * benar-benar dieksekusi oleh sistem Android (bukan diabaikan sebagai no-op).
+         */
+        fun unbindAllInstancesForReset(): Boolean {
+            val snapshot = synchronized(stateLock) {
+                val list = connectedInstances.toList()
+                connectedInstances.clear()
+                _isListenerConnected.value = false
+                list
+            }
+            snapshot.forEach { instance ->
+                runCatching { instance.requestUnbind() }
+            }
+            return snapshot.isNotEmpty()
+        }
+
+        fun clearRedactedNotificationWarning() {
+            _hasDetectedRedactedNotification.value = false
+        }
+
+        internal fun isSystemRedactedNotification(
+            title: String,
+            text: String,
+            systemRedactedString: String? = null
+        ): Boolean {
+            val combined = "$title\n$text".lowercase()
+            if (!systemRedactedString.isNullOrBlank() &&
+                combined.contains(systemRedactedString.trim().lowercase())
+            ) {
+                return true
+            }
+            return REDACTED_MARKERS.any { marker -> combined.contains(marker) }
+        }
+
+        private fun getSystemRedactedString(): String? {
+            return runCatching {
+                val sys = Resources.getSystem()
+                val resId = sys.getIdentifier("redacted_notification_message", "string", "android")
+                if (resId != 0) sys.getString(resId) else null
+            }.getOrNull()
+        }
+
+        private val REDACTED_MARKERS = listOf(
+            "sensitive notification content hidden",
+            "konten notifikasi sensitif disembunyikan",
+            "isi notifikasi sensitif disembunyikan"
+        )
+
+        /**
          * Memindai ulang notifikasi aktif di panel status jika layanan pembaca notifikasi sedang
-         * terhubung, dengan batas jeda agar tidak berulang-ulang saat pindah layar.
+         * terhubung sehat, dengan batas jeda agar tidak berulang-ulang saat pindah layar.
          */
         fun scanActiveNotificationsIfConnected(reason: String = "resume", force: Boolean = false) {
             val now = System.currentTimeMillis()
             if (!force && now - lastCatchUpScanAtMs < SCAN_COOLDOWN_MS) return
+            if (!verifyLiveConnection()) return
             val instance = synchronized(stateLock) { connectedInstances.lastOrNull() } ?: return
             lastCatchUpScanAtMs = now
             instance.scanActiveNotifications(reason)

@@ -7,7 +7,7 @@ package com.example.walley.util
 object UnparsedExpenseDetector {
 
     /** Nominal Rupiah: "Rp" atau "IDR" yang diikuti angka, bukan huruf "rp" di dalam kata seperti "terpilih". */
-    private val AMOUNT = Regex("(?<![a-z])(?:rp|idr)[.\\s\\u00A0]*[0-9]")
+    private val AMOUNT = Regex("(?<![a-z])(?:rp|idr)[.\\s\\u00A0\\u202F]*[0-9]")
 
     fun looksLikeExpense(fullText: String): Boolean {
         val lower = fullText.lowercase().replace("terima kasih", "")
@@ -25,6 +25,8 @@ object UnparsedExpenseDetector {
             lower.contains("dana masuk") ||
             lower.contains("uang masuk") ||
             lower.contains("transfer masuk") ||
+            lower.contains("transfer dari ") ||
+            lower.contains("kiriman ") ||
             lower.contains("menerima") ||
             lower.contains("diterima") ||
             lower.contains("bertambah") ||
@@ -36,11 +38,18 @@ object UnparsedExpenseDetector {
         val hasAmount = AMOUNT.containsMatchIn(lower)
         val hasExpenseWord = lower.contains("pembayaran") ||
             lower.contains("membayar") ||
+            lower.contains("bayar") ||
             lower.contains("qris") ||
             lower.contains("terdebit") ||
+            lower.contains("didebit") ||
             lower.contains("mutasi db") ||
             lower.contains("tarik tunai") ||
-            lower.contains("pembelian")
+            lower.contains("pembelian") ||
+            lower.contains("transfer") ||
+            lower.contains("mengirim") ||
+            lower.contains("terkirim") ||
+            lower.contains("berkurang") ||
+            lower.contains("terpotong")
         return hasAmount && hasExpenseWord
     }
 }

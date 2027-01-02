@@ -27,6 +27,8 @@ class UnparsedExpenseDetectorTest {
         }
         assertTrue(looks("Rekening terdebit Rp20.000"))
         assertTrue(looks("Tarik tunai Rp100.000"))
+        assertTrue(looks("Transfer Rp\u00A035.000 telah terkirim"))
+        assertTrue(looks("Saldo berkurang Rp\u202F15.000"))
     }
 
     @Test
@@ -34,5 +36,6 @@ class UnparsedExpenseDetectorTest {
         assertFalse(looks("Kode OTP pembayaran Rp15.500"))
         assertFalse(looks("Promo pembayaran QRIS Rp10.000"))
         assertFalse(looks("Dana masuk Rp15.500 dari pembayaran"))
+        assertFalse(looks("Transfer dari Budi Rp50.000"))
     }
 }
